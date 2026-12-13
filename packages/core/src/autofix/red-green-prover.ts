@@ -2,12 +2,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CodePulseDatabase, PatchAttemptRecord } from '../db/database.js';
+import { applyCoverageWeightedPriority } from '../audit/coverage-priority.js';
+import { verifyAuthGuardReachability, verifyNumericBoundGuard } from '../audit/smt-proof-verifier.js';
 import { buildChildSafeEnv, parseSafeDeveloperCommand, runCommand } from '../utils/process.js';
-import { maskSecrets, resolveSafeDirectory, safeResolveInside, toPosixPath, writeFileAtomic } from '../utils/platform.js';
+import { escapeHtml, maskSecrets, resolveSafeDirectory, safeResolveInside, toPosixPath, writeFileAtomic } from '../utils/platform.js';
 import {
   applySearchReplaceBlocks,
+  createIsolatedWorktree,
   createPreFixSnapshot,
   parseSearchReplaceBlocks,
+  removeIsolatedWorktree,
   verifyProposedPatchDiff
 } from './worktree-autofix.js';
 
@@ -421,4 +425,197 @@ export async function proveFindingAndFix(
       }).catch(() => undefined);
     }
   }
+}
+
+export async function renderShikiDiffHtml(unifiedDiff: string): Promise<string> {
+  const clean = maskSecrets(unifiedDiff);
+  if (!clean.trim()) return '';
+  try {
+    const shiki = await import('shiki');
+    if (typeof shiki.codeToHtml === 'function') {
+      return await shiki.codeToHtml(clean, { lang: 'diff', theme: 'github-dark' });
+    }
+  } catch {
+    // Fallback to escaped pre block if shiki is unavailable in minimal CLI bundle
+  }
+  return `<pre class="codepulse-diff"><code>${escapeHtml(clean)}</code></pre>`;
+}
+
+export interface LiveExploitProofRequest {
+  db?: CodePulseDatabase;
+  repoId?: string;
+  repoPath: string;
+  findingId: string;
+  file: string;
+  patchedContentByFile: Record<string, string>;
+  z3Numeric?: { variable: string; hazard: 'non_positive' | 'zero_divisor' | 'index_oob' | 'negative_only' };
+  z3Auth?: { guardConditionBefore: string; guardConditionAfter: string; untrustedBooleans: string[] };
+  pocCommand?: string[];
+  pocTestPath?: string;
+  pocTestContent?: string;
+  includeShikiDiff?: boolean;
+}
+
+export interface LiveExploitProofResult {
+  findingId: string;
+  stateBefore: 'EXPLOITED' | 'NOT_REPRODUCED';
+  stateAfter: 'BLOCKED' | 'STILL_EXPLOITED' | 'UNKNOWN';
+  transition: string;
+  provenBlocked: boolean;
+  counterexampleBefore?: Record<string, string | number | boolean>;
+  coveragePriorityHint?: string;
+  diffPatch: string;
+  highlightedDiffHtml?: string;
+  receiptMarkdown: string;
+}
+
+/**
+ * Sandboxed Live Exploit Verifier ("Prove Exploit"):
+ * Proves a Critical finding is actively exploitable (`EXPLOITED`) via Z3 SMT counterexample
+ * or non-destructive worktree PoC execution, applies the candidate fix inside an isolated
+ * git worktree, re-verifies that the exploit is eliminated (`BLOCKED`), and computes a
+ * `EXPLOITED -> BLOCKED` transition receipt.
+ */
+export async function proveLiveExploit(
+  req: LiveExploitProofRequest
+): Promise<LiveExploitProofResult> {
+  const safeRoot = resolveSafeDirectory(req.repoPath);
+  const relFile = toPosixPath(req.file);
+  const beforeDisk = await fs.readFile(safeResolveInside(safeRoot, relFile), 'utf8');
+  const afterContent = req.patchedContentByFile[relFile] ?? req.patchedContentByFile[req.file] ?? '';
+  if (!afterContent) {
+    throw new Error(`patchedContentByFile is missing content for ${relFile}.`);
+  }
+
+  let coveragePriorityHint: string | undefined;
+  const dbFinding = req.db?.getFinding(req.findingId);
+  if (dbFinding) {
+    const covRes = await applyCoverageWeightedPriority(safeRoot, [dbFinding]).catch(() => null);
+    if (covRes?.stats.loaded) {
+      coveragePriorityHint = `Coverage priority checked: ${covRes.stats.untestedFindings} untested, ${covRes.stats.testedFindings} tested.`;
+    }
+  }
+
+  // Stage 1: Establish EXPLOITED pre-fix proof
+  let stateBefore: 'EXPLOITED' | 'NOT_REPRODUCED' = 'NOT_REPRODUCED';
+  let stateAfter: 'BLOCKED' | 'STILL_EXPLOITED' | 'UNKNOWN' = 'UNKNOWN';
+  let counterexampleBefore: Record<string, string | number | boolean> | undefined;
+
+  if (req.z3Numeric) {
+    const pre = await verifyNumericBoundGuard({
+      variable: req.z3Numeric.variable,
+      codeWindow: beforeDisk,
+      hazard: req.z3Numeric.hazard
+    });
+    if (pre.status === 'vulnerable_sat') {
+      stateBefore = 'EXPLOITED';
+      counterexampleBefore = pre.counterexample;
+    }
+    const post = await verifyNumericBoundGuard({
+      variable: req.z3Numeric.variable,
+      codeWindow: afterContent,
+      hazard: req.z3Numeric.hazard
+    });
+    stateAfter = post.status === 'safe_unsat' ? 'BLOCKED' : post.status === 'vulnerable_sat' ? 'STILL_EXPLOITED' : 'UNKNOWN';
+  } else if (req.z3Auth) {
+    const pre = await verifyAuthGuardReachability({
+      guardCondition: req.z3Auth.guardConditionBefore,
+      untrustedBooleans: req.z3Auth.untrustedBooleans
+    });
+    if (pre.status === 'vulnerable_sat') {
+      stateBefore = 'EXPLOITED';
+      counterexampleBefore = pre.counterexample;
+    }
+    const post = await verifyAuthGuardReachability({
+      guardCondition: req.z3Auth.guardConditionAfter,
+      untrustedBooleans: req.z3Auth.untrustedBooleans
+    });
+    stateAfter = post.status === 'safe_unsat' ? 'BLOCKED' : post.status === 'vulnerable_sat' ? 'STILL_EXPLOITED' : 'UNKNOWN';
+  }
+
+  // Always run patch + PoC / diff inside isolated git worktree cleanly
+  const { branchName, worktreePath } = await createIsolatedWorktree(safeRoot, 'exploit');
+  let diffPatch = '';
+  try {
+    for (const [fRelRaw, content] of Object.entries(req.patchedContentByFile)) {
+      const fRel = toPosixPath(fRelRaw);
+      const wtTarget = safeResolveInside(worktreePath, fRel);
+      await fs.mkdir(path.dirname(wtTarget), { recursive: true });
+      // Sync workspace baseline if needed
+      const wsOrig = await fs.readFile(safeResolveInside(safeRoot, fRel), 'utf8').catch(() => '');
+      if (wsOrig) await writeFileAtomic(wtTarget, wsOrig, worktreePath);
+      void content;
+    }
+
+    let pocPathRel = req.pocTestPath ? toPosixPath(req.pocTestPath) : '';
+    if (req.pocTestContent && pocPathRel) {
+      await writeFileAtomic(safeResolveInside(worktreePath, pocPathRel), req.pocTestContent, worktreePath);
+    }
+
+    const runnerEnv = buildChildSafeEnv(process.env);
+    delete runnerEnv.NODE_TEST_CONTEXT;
+
+    if (!req.z3Numeric && !req.z3Auth) {
+      const cmd = req.pocCommand && req.pocCommand.length > 0
+        ? req.pocCommand
+        : pocPathRel
+          ? ['node', '--test', pocPathRel]
+          : [];
+      if (cmd.length > 0) {
+        const preRun = await runCommand(cmd[0]!, cmd.slice(1), { cwd: worktreePath, env: runnerEnv, timeoutMs: 45_000 });
+        if (preRun.exitCode !== 0) {
+          stateBefore = 'EXPLOITED';
+        }
+      }
+    }
+
+    // Apply patches
+    const touched: string[] = [];
+    for (const [fRelRaw, content] of Object.entries(req.patchedContentByFile)) {
+      const fRel = toPosixPath(fRelRaw);
+      await writeFileAtomic(safeResolveInside(worktreePath, fRel), content, worktreePath);
+      touched.push(fRel);
+    }
+
+    if (!req.z3Numeric && !req.z3Auth) {
+      const cmd = req.pocCommand && req.pocCommand.length > 0
+        ? req.pocCommand
+        : pocPathRel
+          ? ['node', '--test', pocPathRel]
+          : [];
+      if (cmd.length > 0) {
+        const postRun = await runCommand(cmd[0]!, cmd.slice(1), { cwd: worktreePath, env: runnerEnv, timeoutMs: 45_000 });
+        stateAfter = postRun.exitCode === 0 ? 'BLOCKED' : 'STILL_EXPLOITED';
+      }
+    }
+
+    await runCommand('git', ['add', '-N', ...touched], { cwd: worktreePath, timeoutMs: 10_000 }).catch(() => undefined);
+    const diffRes = await runCommand('git', ['diff', '--unified=3', ...touched], { cwd: worktreePath, timeoutMs: 15_000 });
+    diffPatch = maskSecrets(diffRes.stdout);
+  } finally {
+    await removeIsolatedWorktree(safeRoot, worktreePath, branchName);
+  }
+
+  const provenBlocked = stateBefore === 'EXPLOITED' && stateAfter === 'BLOCKED';
+  const transition = `${stateBefore} -> ${stateAfter}`;
+  const highlightedDiffHtml = req.includeShikiDiff && diffPatch ? await renderShikiDiffHtml(diffPatch) : undefined;
+  const receiptMarkdown = [
+    `### Live Exploit Proof (\`${req.findingId}\`)`,
+    `- **Transition:** \`${transition}\``,
+    ...(counterexampleBefore ? [`- **Counterexample Witness:** \`${JSON.stringify(counterexampleBefore)}\``] : []),
+    ...(coveragePriorityHint ? [`- **Coverage Priority:** ${coveragePriorityHint}`] : [])
+  ].join('\n');
+
+  return {
+    findingId: req.findingId,
+    stateBefore,
+    stateAfter,
+    transition,
+    provenBlocked,
+    ...(counterexampleBefore ? { counterexampleBefore } : {}),
+    ...(coveragePriorityHint ? { coveragePriorityHint } : {}),
+    diffPatch,
+    ...(highlightedDiffHtml ? { highlightedDiffHtml } : {}),
+    receiptMarkdown
+  };
 }

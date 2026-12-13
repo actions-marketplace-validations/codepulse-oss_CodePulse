@@ -48,6 +48,7 @@ import {
   mapSeverityToTier,
   type AstEdgeRecord,
   type AstNodeRecord,
+  isDeepAuditDepth,
   type AuditDepth,
   type BlastRadiusQueryResult,
   type FindingCategory,
@@ -404,7 +405,7 @@ export class CodePulseReviewEngine {
           runExtendedDetectors({
             repoPath: req.repoPath,
             files: allTrackedOrChanged,
-            unlimited: req.mode === 'comprehensive' || req.auditDepth === 'exhaustive_fortress',
+            unlimited: req.mode === 'comprehensive' || isDeepAuditDepth(req.auditDepth),
             signal: req.signal
           }),
         [],
@@ -557,7 +558,7 @@ export class CodePulseReviewEngine {
         }
       }
 
-      if (isWholeRepoScope && (req.mode === 'comprehensive' || req.auditDepth === 'exhaustive_fortress')) {
+      if (isWholeRepoScope && (req.mode === 'comprehensive' || isDeepAuditDepth(req.auditDepth))) {
         const deadRes = await this.runDetectorGuarded(
           req,
           'dead-code',
@@ -916,7 +917,7 @@ export class CodePulseReviewEngine {
       return !segments.some((seg) => IGNORED_WALK_DIRS.has(seg));
     });
     const eligiblePaths = nonAssetPaths.filter((rel) => req.mode !== 'comprehensive' || isEligibleAiSourceFile(rel));
-    const isUnlimited = req.mode === 'comprehensive' || req.auditDepth === 'exhaustive_fortress';
+    const isUnlimited = req.mode === 'comprehensive' || isDeepAuditDepth(req.auditDepth);
     const pathsToLoad = isUnlimited ? eligiblePaths : eligiblePaths.slice(0, 800);
 
     for (let i = 0; i < pathsToLoad.length; i++) {
@@ -1106,7 +1107,7 @@ export class CodePulseReviewEngine {
     });
 
     const isFreePublicEndpoint = ai.config.provider === 'pollinations-free';
-    const unlimited = !isFreePublicEndpoint && (req.mode === 'comprehensive' || req.auditDepth === 'exhaustive_fortress');
+    const unlimited = !isFreePublicEndpoint && (req.mode === 'comprehensive' || isDeepAuditDepth(req.auditDepth));
     const perFileCharCap = isFreePublicEndpoint ? 7_500 : 12_000;
     const diffContext = maskSecrets(
       bundle.files
@@ -1161,7 +1162,9 @@ ${nudge}
           systemPrompt: agentPrompt,
           userPrompt: transcript.length > 0 ? `${userContext}\n\nPREVIOUS_TOOL_RESULTS:\n${transcript.join('\n')}` : userContext,
           temperature: 0.15,
-          jsonMode: true
+          jsonMode: true,
+          signal: req.signal,
+          onRateLimitWait: (info) => this.emit(req, 'ai', 'rate_limit_wait', 65, info.message)
         });
         const turnObj = extractJsonObjectSafe<{
           tool_calls?: AgentToolCall[];
@@ -1183,7 +1186,10 @@ ${nudge}
         userPrompt: userContext,
         temperature: 0.15,
         jsonMode: true,
-        useFastModel: req.mode === 'fast'
+        useFastModel: req.mode === 'fast',
+        signal: req.signal,
+        ...(req.mode === 'fast' ? { maxCooldownWaitMs: 5_000 } : {}),
+        onRateLimitWait: (info) => this.emit(req, 'ai', 'rate_limit_wait', 65, info.message)
       });
 
       const parsedA = extractJsonObjectSafe<{ findings?: AiRawFinding[] }>(passA.text);
@@ -1207,7 +1213,9 @@ Return ONLY valid JSON: { "agreed": [ ... ], "contested": [ ... ], "refuted_coun
           systemPrompt: personaBPrompt,
           userPrompt: `CANDIDATE_FINDINGS:\n${JSON.stringify(rawFindings)}\n\n${userContext}`,
           temperature: 0.1,
-          jsonMode: true
+          jsonMode: true,
+          signal: req.signal,
+          onRateLimitWait: (info) => this.emit(req, 'ai', 'rate_limit_wait', 82, info.message)
         });
         const parsedDebate = extractJsonObject<DebateReviewOutput>(debateRes.text);
         if (parsedDebate && (Array.isArray(parsedDebate.agreed) || Array.isArray(parsedDebate.contested))) {

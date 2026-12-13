@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
+import pathe from 'pathe';
 import crypto from 'node:crypto';
+import stripAnsi from 'strip-ansi';
 
 /**
  * Trim trailing forward slashes linearly without regex backtracking (CWE-1333 safe).
@@ -76,7 +78,7 @@ export function isUnsafeHrefScheme(rawHref: string): boolean {
  * consistent storage in SQLite, Git comparisons, and JSON findings.
  */
 export function toPosixPath(inputPath: string): string {
-  return inputPath.replace(/\\/g, '/').replace(/\/+/g, '/');
+  return pathe.normalize(inputPath.replace(/\\/g, '/')).replace(/\/+/g, '/');
 }
 
 /**
@@ -166,7 +168,7 @@ export async function resolveContainedRealPath(baseDir: string, targetPath: stri
  */
 export async function writeFileAtomic(
   filePath: string,
-  content: string,
+  content: string | Uint8Array,
   allowedRoot?: string
 ): Promise<void> {
   if (!filePath || filePath.includes('\0')) {
@@ -179,7 +181,11 @@ export async function writeFileAtomic(
   await fs.mkdir(absDir, { recursive: true });
   const tempName = `.cp-tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`;
   const tempPath = path.join(absDir, tempName);
-  await fs.writeFile(tempPath, content, 'utf8');
+  if (typeof content === 'string') {
+    await fs.writeFile(tempPath, content, 'utf8');
+  } else {
+    await fs.writeFile(tempPath, content);
+  }
 
   const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -268,26 +274,51 @@ export function sha256(input: string | Buffer): string {
   return crypto.createHash('sha256').update(input).digest('hex');
 }
 
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+};
+
+/**
+ * Canonical HTML-entity escaper shared across Markdown/HTML exporters, UI helpers, and SARIF formatters.
+ */
+export function escapeHtml(input: unknown): string {
+  return String(input ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
+}
+
 const SECRET_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, label: '[REDACTED_PRIVATE_KEY]' },
   { pattern: /\b(AIza[0-9A-Za-z\-_]{30,})\b/g, label: '[REDACTED_GEMINI_KEY]' },
-  { pattern: /\b(sk-ant-[0-9A-Za-z\-_]{20,})\b/g, label: '[REDACTED_ANTHROPIC_KEY]' },
-  { pattern: /\b(sk-or-v1-[0-9A-Za-z]{20,})\b/g, label: '[REDACTED_OPENROUTER_KEY]' },
-  { pattern: /\b(sk-(?:proj-)?[0-9A-Za-z\-_]{20,})\b/g, label: '[REDACTED_OPENAI_KEY]' },
-  { pattern: /\b(gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})\b/g, label: '[REDACTED_GITHUB_TOKEN]' },
+  { pattern: /\b(sk-ant-[0-9A-Za-z\-_]{16,})\b/g, label: '[REDACTED_ANTHROPIC_KEY]' },
+  { pattern: /\b(sk-or-v1-[0-9A-Za-z]{16,})\b/g, label: '[REDACTED_OPENROUTER_KEY]' },
+  { pattern: /\b(sk-(?:proj-)?[0-9A-Za-z\-_]{16,})\b/g, label: '[REDACTED_OPENAI_KEY]' },
+  { pattern: /\b((?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}|whsec_[0-9A-Za-z]{16,})\b/g, label: '[REDACTED_STRIPE_KEY]' },
+  { pattern: /\b(gh[pousr]_[0-9A-Za-z_]{16,}|github_pat_[0-9A-Za-z_]{16,})\b/g, label: '[REDACTED_GITHUB_TOKEN]' },
+  { pattern: /\b(glpat-[0-9A-Za-z\-_]{16,})\b/g, label: '[REDACTED_GITLAB_TOKEN]' },
   { pattern: /\b(AKIA[0-9A-Z]{16})\b/g, label: '[REDACTED_AWS_KEY]' },
   { pattern: /\b(xox[baprs]-[0-9A-Za-z\-]{10,})\b/g, label: '[REDACTED_SLACK_TOKEN]' },
-  { pattern: /((?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s/]+:)([^@\s]+)(@)/gi, label: '$1[REDACTED_PASSWORD]$3' },
-  { pattern: /\b(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, label: '$1[REDACTED_BEARER]' }
+  { pattern: /((?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|amqp|amqps):\/\/[^:\s/]+:)([^@\s]+)(@)/gi, label: '$1[REDACTED_PASSWORD]$3' },
+  { pattern: /\b(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, label: '$1[REDACTED_BEARER]' },
+  { pattern: /\b(Basic\s+)[A-Za-z0-9+/=]{6,}/gi, label: '$1[REDACTED_BASIC]' },
+  { pattern: /([?&](?:token|key|api[_-]?key|secret|access[_-]?token|password|passwd|auth|signature)=)([^&#\s]+)/gi, label: '$1[REDACTED]' },
+  { pattern: /\b((?:set-)?cookie\s*:\s*)([^\r\n;]+(?:;[^\r\n]*)?)/gi, label: '$1[REDACTED_COOKIE]' },
+  { pattern: /\b((?:password|passwd|pwd|api[_-]?secret|client[_-]?secret|private[_-]?key)\s*[:=]\s*["']?)([^\s"',;\r\n]{4,})(["']?)/gi, label: '$1[REDACTED_SECRET]$3' }
 ];
 
+export function stripTerminalAnsi(text: string): string {
+  return stripAnsi(String(text || ''));
+}
+
 /**
- * Scrub API keys, PATs, private keys, and connection passwords from any text
- * before saving to SQLite, exporting to Markdown, sending to AI, or posting to GitHub.
+ * Scrub API keys, PATs, Basic/Bearer headers, query secrets, cookies, passwords,
+ * private keys, DB credentials, and terminal ANSI codes before persisting or rendering logs.
  */
-export function maskSecrets(text: string, extraSecrets: string[] = []): string {
+export function redactSecrets(text: string, extraSecrets: string[] = []): string {
   if (!text) return text;
-  let result = text;
+  let result = stripTerminalAnsi(text);
   for (const { pattern, label } of SECRET_PATTERNS) {
     result = result.replace(pattern, label);
   }
@@ -297,6 +328,13 @@ export function maskSecrets(text: string, extraSecrets: string[] = []): string {
     }
   }
   return result;
+}
+
+/**
+ * Alias preserved for backwards compatibility across all scanners and exporters.
+ */
+export function maskSecrets(text: string, extraSecrets: string[] = []): string {
+  return redactSecrets(text, extraSecrets);
 }
 
 /**
@@ -514,4 +552,15 @@ export async function readTextLinesStreaming(
     rl.close();
   }
   return lines;
+}
+
+/**
+ * Determine whether strict Air-Gap / zero-egress offline mode is enforced via
+ * `CODEPULSE_OFFLINE=1`, `CODEPULSE_AIR_GAP=1|true`, or explicit setting.
+ */
+export function isStrictOfflineMode(airGapSetting?: boolean): boolean {
+  if (airGapSetting === true) return true;
+  const offline = String(process.env.CODEPULSE_OFFLINE ?? '').trim().toLowerCase();
+  const airGap = String(process.env.CODEPULSE_AIR_GAP ?? '').trim().toLowerCase();
+  return offline === '1' || offline === 'true' || airGap === '1' || airGap === 'true';
 }

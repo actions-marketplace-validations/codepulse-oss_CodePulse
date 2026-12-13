@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { FindingSeverity, NormalizedDiagnostic, ReviewFinding } from '../types/review.js';
 import { mapSeverityToTier } from '../types/review.js';
 import { maskSecrets } from '../utils/platform.js';
+import { auditResponseHeadersStructured } from './passive-dast-headers.js';
 
 export interface PassiveDastLibEntry {
   library: string;
@@ -282,48 +283,16 @@ export async function runPassiveDastAndClientLibAudit(options: {
     );
   }
 
-  const corsMisconfigured =
-    h['access-control-allow-origin'] === '*' &&
-    String(h['access-control-allow-credentials'] || '').toLowerCase() === 'true';
-  if (corsMisconfigured) {
-    add(
-      makeDastHit(
-        'CP-DAST-CORS',
-        'high',
-        options.url.href,
-        'Unsafe CORS header combination (`Access-Control-Allow-Origin: *` + `Credentials: true`)',
-        'Server advertises wildcard CORS origin paired with credentials support.',
-        'Restrict `Access-Control-Allow-Origin` to explicit trusted origin domains.',
-        'CWE-942'
-      )
-    );
-  }
-
-  // 2. Session Cookie Hardening
-  const cookieIssues: string[] = [];
-  for (const rawCookie of options.setCookies ?? []) {
-    const cname = rawCookie.split('=')[0]?.trim() || 'cookie';
-    const low = rawCookie.toLowerCase();
-    const missing: string[] = [];
-    if (!low.includes('httponly')) missing.push('HttpOnly');
-    if (options.url.protocol === 'https:' && !low.includes('secure')) missing.push('Secure');
-    if (!low.includes('samesite=')) missing.push('SameSite');
-    if (missing.length > 0) {
-      cookieIssues.push(`${cname} missing [${missing.join(', ')}]`);
-    }
-  }
-  if (cookieIssues.length > 0) {
-    add(
-      makeDastHit(
-        'CP-DAST-COOKIE',
-        'medium',
-        options.url.href,
-        `Session cookie missing hardening attributes (${cookieIssues[0]})`,
-        `Observed Set-Cookie attribute gaps: ${cookieIssues.join('; ')}.`,
-        'Set `HttpOnly; Secure; SameSite=Lax` (or `Strict`) on authentication/session cookies.',
-        'CWE-614'
-      )
-    );
+  // 2. Structured CSP directive AST, Set-Cookie, and Public Suffix CORS checks (`A19`-`A21`)
+  const structuredHeaders = auditResponseHeadersStructured({
+    url: options.url,
+    headers: options.headers,
+    setCookies: options.setCookies
+  });
+  const corsMisconfigured = structuredHeaders.corsMisconfigured;
+  const cookieIssues = structuredHeaders.cookieIssues;
+  for (const hit of structuredHeaders.hits) {
+    add(makeDastHit(hit.ruleId, hit.severity, options.url.href, hit.title, hit.body, hit.recommendation, hit.cwe));
   }
 
   // 3. Offline Bundled Passive Nuclei Rules (Header + HTML + Bounded Read-Only Endpoint Probes)

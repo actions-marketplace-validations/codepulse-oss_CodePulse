@@ -1,5 +1,5 @@
 {
-  "version": "3.3.2",
+  "version": "3.4.0",
   "source": "Curated Trivy/Checkov CIS Cloud, Container, Kubernetes, Helm, CloudFormation, Terraform & GitHub Actions Pack",
   "rules": [
     { "id": "CP-IAC-DOCKER-006", "target": "dockerfile", "severity": "high", "cwe": "CWE-250", "pattern": "^\\s*ADD\\s+https?://", "title": "Dockerfile ADD fetches remote unverified URL", "body": "ADD with HTTP/HTTPS URLs fetches remote archives without signature/checksum validation.", "rec": "Use COPY for local artifacts or curl with explicit sha256sum verification." },

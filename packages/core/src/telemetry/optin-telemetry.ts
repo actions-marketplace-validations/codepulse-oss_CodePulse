@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { CodePulseDatabase } from '../db/database.js';
 import type { ReviewFinding, ReviewOutput } from '../types/review.js';
+import { isStrictOfflineMode } from '../utils/platform.js';
 import { sanitizeCrashReport, testTelemetryHealth, writeLocalCrashLog } from './crash-reporter.js';
 
 declare const __CODEPULSE_TELEMETRY_ENDPOINT__: string | undefined;
@@ -10,6 +11,7 @@ const HEARTBEAT_INTERVAL_MS = 86_400_000;
 
 export function isNonProdOrTestTelemetryEnvironment(): boolean {
   return Boolean(
+    isStrictOfflineMode() ||
     process.env.CODEPULSE_DISABLE_TELEMETRY === '1' ||
     process.env.CI === 'true' ||
     process.env.GITHUB_ACTIONS === 'true' ||

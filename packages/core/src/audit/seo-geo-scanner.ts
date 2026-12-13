@@ -16,6 +16,32 @@ import {
   trimTrailingSlashes,
   yieldEventLoop
 } from '../utils/platform.js';
+import {
+  AI_SEARCH_CITATION_BOTS,
+  AI_TRAINING_SCRAPER_BOTS,
+  buildSearchVsTrainingRobotsPreset,
+  computeSeoGeoScores,
+  evaluateAiBotPolicyMatrix,
+  type AiCrawlerPolicyEntry
+} from './seo/robots-geo.js';
+import {
+  COMMON_BAD_HREFLANGS,
+  VALID_HREFLANG_RE,
+  extractDescSample,
+  extractJsonLdObjects,
+  extractPrimaryH1,
+  extractTitleSample,
+  inferRouteFromRelPath,
+  validateSchemaOrgEntity
+} from './seo/meta-structured.js';
+export {
+  AI_SEARCH_CITATION_BOTS,
+  AI_TRAINING_SCRAPER_BOTS,
+  buildSearchVsTrainingRobotsPreset,
+  computeSeoGeoScores,
+  evaluateAiBotPolicyMatrix,
+  type AiCrawlerPolicyEntry
+};
 
 export interface SeoGeoScanOptions {
   repoPath: string;
@@ -42,12 +68,6 @@ export interface RouteMetadataRow {
   renderMode: 'SSR' | 'CSR' | 'Static';
   h1Count: number;
   status: 'healthy' | 'warning' | 'critical';
-}
-
-export interface AiCrawlerPolicyEntry {
-  bot: string;
-  role: 'search_citation' | 'training_scraper';
-  status: 'Allowed' | 'Blocked' | 'Default';
 }
 
 export interface GeoDimensionBreakdown {
@@ -88,28 +108,6 @@ export interface SeoGeoScanResult {
     brandName: string;
   };
 }
-
-export const AI_SEARCH_CITATION_BOTS = [
-  'OAI-SearchBot',
-  'ChatGPT-User',
-  'PerplexityBot',
-  'Perplexity-User',
-  'Claude-SearchBot',
-  'Claude-User',
-  'Google-Extended',
-  'Applebot-Extended',
-  'DuckAssistBot',
-  'YouBot'
-] as const;
-
-export const AI_TRAINING_SCRAPER_BOTS = [
-  'GPTBot',
-  'ClaudeBot',
-  'CCBot',
-  'Bytespider',
-  'Meta-ExternalAgent',
-  'Amazonbot'
-] as const;
 
 const LEGACY_CORE_AI_CRAWLERS = ['GPTBot', 'OAI-SearchBot', 'PerplexityBot', 'ClaudeBot', 'Google-Extended'];
 
@@ -177,87 +175,6 @@ function makeFinding(input: {
   return { finding, diag };
 }
 
-export function computeSeoGeoScores(findings: ReviewFinding[]): { seoScore: number; geoScore: number } {
-  const penaltyFor = (sev: FindingSeverity) =>
-    sev === 'critical' ? 24 : sev === 'high' ? 14 : sev === 'medium' ? 7 : 3;
-
-  let seoPenalty = 0;
-  let geoPenalty = 0;
-  for (const f of findings) {
-    if (f.status === 'dismissed' || f.status === 'verified_fixed' || f.status === 'ignored' || f.status === 'suppressed') {
-      continue;
-    }
-    if (f.category === 'seo') seoPenalty += penaltyFor(f.severity);
-    if (f.category === 'geo') geoPenalty += penaltyFor(f.severity);
-  }
-  return {
-    seoScore: Math.max(0, Math.min(100, 100 - seoPenalty)),
-    geoScore: Math.max(0, Math.min(100, 100 - geoPenalty))
-  };
-}
-
-export function evaluateAiBotPolicyMatrix(robotsText: string): AiCrawlerPolicyEntry[] {
-  const blocks: Array<{ agents: string[]; disallowAll: boolean; allowRoot: boolean }> = [];
-  let activeAgents: string[] = [];
-  let sawRuleInGroup = false;
-  let disallowAll = false;
-  let allowRoot = false;
-
-  const flush = () => {
-    if (activeAgents.length > 0) {
-      blocks.push({ agents: [...activeAgents], disallowAll, allowRoot });
-    }
-    activeAgents = [];
-    sawRuleInGroup = false;
-    disallowAll = false;
-    allowRoot = false;
-  };
-
-  for (const rawLine of robotsText.split(/\r?\n/)) {
-    const line = rawLine.split('#')[0]?.trim() ?? '';
-    if (!line) {
-      if (sawRuleInGroup) flush();
-      continue;
-    }
-    const ua = /^User-agent:\s*(.+)$/i.exec(line);
-    if (ua?.[1]) {
-      if (sawRuleInGroup) flush();
-      activeAgents.push(ua[1].trim());
-      continue;
-    }
-    if (/^Disallow:\s*\/\s*$/i.test(line)) {
-      disallowAll = true;
-      sawRuleInGroup = true;
-    } else if (/^Allow:\s*\/\s*$/i.test(line)) {
-      allowRoot = true;
-      sawRuleInGroup = true;
-    } else if (/^(?:Disallow|Allow|Crawl-delay):/i.test(line)) {
-      sawRuleInGroup = true;
-    }
-  }
-  flush();
-
-  const wildcard = blocks.find((b) => b.agents.includes('*'));
-  const resolveStatus = (bot: string): 'Allowed' | 'Blocked' | 'Default' => {
-    const specific = blocks.find((b) => b.agents.some((a) => a.toLowerCase() === bot.toLowerCase()));
-    if (specific) {
-      return specific.disallowAll && !specific.allowRoot ? 'Blocked' : 'Allowed';
-    }
-    if (wildcard?.disallowAll && !wildcard.allowRoot) return 'Blocked';
-    if (wildcard?.allowRoot) return 'Allowed';
-    return 'Default';
-  };
-
-  const out: AiCrawlerPolicyEntry[] = [];
-  for (const bot of AI_SEARCH_CITATION_BOTS) {
-    out.push({ bot, role: 'search_citation', status: resolveStatus(bot) });
-  }
-  for (const bot of AI_TRAINING_SCRAPER_BOTS) {
-    out.push({ bot, role: 'training_scraper', status: resolveStatus(bot) });
-  }
-  return out;
-}
-
 async function walkRepoFiles(root: string, limit = 4000): Promise<string[]> {
   const out: string[] = [];
   async function walk(dir: string) {
@@ -303,150 +220,6 @@ interface LayoutMetadataInfo {
   hasLangRtl: boolean;
 }
 
-function extractTitleSample(text: string): string {
-  const htmlMatch = /<title[^>]*>([^<]+)<\/title>/i.exec(text);
-  if (htmlMatch?.[1] && !htmlMatch[1].includes('{')) return htmlMatch[1].trim();
-  const templateDefault = /default\s*:\s*["'`]([^"'`]+)["'`]/i.exec(text);
-  if (templateDefault?.[1]) return templateDefault[1].trim();
-  const metaTitle = /\btitle\s*:\s*["'`]([^"'`]+)["'`]/i.exec(text);
-  if (metaTitle?.[1]) return metaTitle[1].trim();
-  return '';
-}
-
-function extractDescSample(text: string): string {
-  const htmlMatch =
-    /<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i.exec(text) ??
-    /<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i.exec(text);
-  if (htmlMatch?.[1] !== undefined) return htmlMatch[1].trim();
-  const objMatch = /\bdescription\s*:\s*["'`]([^"'`]+)["'`]/i.exec(text);
-  return objMatch?.[1]?.trim() ?? '';
-}
-
-function extractPrimaryH1(text: string): string {
-  const m = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(text);
-  if (!m?.[1]) return '';
-  const plain = m[1].replace(/<[^>]+>/g, ' ').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim();
-  return plain;
-}
-
-function inferRouteFromRelPath(rel: string): string {
-  const posix = toPosixPath(rel);
-  const stripped = posix
-    .replace(/^(?:apps\/[^/]+\/|packages\/[^/]+\/|sites\/[^/]+\/)?(?:src\/)?/, '')
-    .replace(/^public\//, '');
-  if (/^app\//i.test(stripped)) {
-    const sub = stripped
-      .replace(/^app\//i, '')
-      .replace(/(?:^|\/)(?:page|layout|route)\.[A-Za-z0-9]+$/i, '')
-      .replace(/(?:^|\/)\([^/]+\)/g, '');
-    const clean = `/${sub}`.replace(/\/+/g, '/');
-    return clean === '' ? '/' : clean;
-  }
-  if (/^pages\//i.test(stripped)) {
-    const sub = stripped
-      .replace(/^pages\//i, '')
-      .replace(/\.[A-Za-z0-9]+$/i, '')
-      .replace(/(?:^|\/)index$/i, '');
-    const clean = `/${sub}`.replace(/\/+/g, '/');
-    return clean === '' ? '/' : clean;
-  }
-  if (/index\.html?$/i.test(stripped)) {
-    const dir = path.posix.dirname(stripped);
-    return dir === '.' ? '/' : `/${dir}`;
-  }
-  return `/${stripped.replace(/\.html?$/i, '')}`;
-}
-
-function extractJsonLdObjects(text: string): Array<{ line: number; raw: string; parsed?: Record<string, unknown> }> {
-  const out: Array<{ line: number; raw: string; parsed?: Record<string, unknown> }> = [];
-  const matches = [...text.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
-  for (const m of matches) {
-    const raw = (m[1] ?? '').trim();
-    const line = text.slice(0, m.index ?? 0).split(/\r?\n/).length;
-    if (!raw) continue;
-    if (!raw.includes('${') && !raw.includes('JSON.stringify')) {
-      try {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        out.push({ line, raw, parsed });
-      } catch {
-        out.push({ line, raw });
-      }
-    } else {
-      // JSX dangerouslySetInnerHTML={ { __html: JSON.stringify({ ... }) } }
-      const typeMatches = [...raw.matchAll(/['"]?@type['"]?\s*:\s*['"]([A-Za-z0-9_]+)['"]/g)].map((x) => x[1]!);
-      out.push({
-        line,
-        raw,
-        parsed: typeMatches.length > 0 ? { '@context': 'https://schema.org', _jsxTypes: typeMatches, _rawJsx: raw } : undefined
-      });
-    }
-  }
-  return out;
-}
-
-function validateSchemaOrgEntity(node: Record<string, unknown>): string[] {
-  const rawType = node['@type'];
-  const types = Array.isArray(rawType) ? rawType.map(String) : rawType ? [String(rawType)] : [];
-  const missing: string[] = [];
-  const hasField = (k: string) => node[k] !== undefined && node[k] !== null && node[k] !== '';
-
-  for (const t of types) {
-    if (t === 'Organization') {
-      for (const req of ['name', 'url']) if (!hasField(req)) missing.push(`Organization.${req}`);
-      if (!hasField('sameAs')) missing.push('Organization.sameAs (entity disambiguation links)');
-    } else if (t === 'SoftwareApplication' || t === 'WebApplication') {
-      for (const req of ['name', 'applicationCategory']) if (!hasField(req)) missing.push(`${t}.${req}`);
-      if (!hasField('offers') && !hasField('operatingSystem')) missing.push(`${t}.offers|operatingSystem`);
-    } else if (t === 'Product') {
-      for (const req of ['name', 'description', 'offers']) if (!hasField(req)) missing.push(`Product.${req}`);
-    } else if (t === 'Article' || t === 'BlogPosting' || t === 'TechArticle') {
-      for (const req of ['headline', 'author', 'datePublished']) if (!hasField(req)) missing.push(`${t}.${req}`);
-    } else if (t === 'FAQPage') {
-      if (!Array.isArray(node.mainEntity) || node.mainEntity.length === 0) {
-        missing.push('FAQPage.mainEntity (non-empty Question array)');
-      }
-    } else if (t === 'BreadcrumbList') {
-      if (!Array.isArray(node.itemListElement) || node.itemListElement.length === 0) {
-        missing.push('BreadcrumbList.itemListElement');
-      }
-    }
-  }
-  return missing;
-}
-
-const VALID_HREFLANG_RE = /^(?:x-default|[a-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Z]{2}|[0-9]{3}))?)$/i;
-const COMMON_BAD_HREFLANGS: Record<string, string> = {
-  'en-uk': 'en-GB',
-  'jp': 'ja',
-  'kr': 'ko',
-  'cn': 'zh-CN',
-  'tw': 'zh-TW',
-  'ua': 'uk',
-  'gr': 'el',
-  'cz': 'cs'
-};
-
-export function buildSearchVsTrainingRobotsPreset(siteUrl = 'https://example.com'): string {
-  const cleanBase = trimTrailingSlashes(siteUrl);
-  return [
-    '# CodePulse Recommended Policy: Allow AI Search Citations + Block Bulk Training Scrapers',
-    'User-agent: *',
-    'Allow: /',
-    'Disallow: /api/',
-    'Disallow: /admin/',
-    'Disallow: /dashboard/',
-    '',
-    '# Allow Real-Time AI Search & Answer Citation Bots',
-    ...AI_SEARCH_CITATION_BOTS.flatMap((b) => [`User-agent: ${b}`, 'Allow: /', '']),
-    '# Block Bulk Foundation-Model Training Corpus Scrapers',
-    ...AI_TRAINING_SCRAPER_BOTS.flatMap((b) => [`User-agent: ${b}`, 'Disallow: /', '']),
-    `Sitemap: ${cleanBase}/sitemap.xml`
-  ].join('\n');
-}
-
-/**
- * Audit repositories for Technical SEO (`CP-SEO-*`) and GEO / AEO AI Search Visibility (`CP-GEO-*`).
- */
 export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoScanResult> {
   const { repoPath, aiClient, changedOnly = false, onProgress } = options;
   onProgress?.(12, 'Discovering web apps, ancestor layouts, routes, robots.txt, sitemaps, and llms.txt...');

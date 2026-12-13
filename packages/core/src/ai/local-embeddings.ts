@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { isStrictOfflineMode } from '../utils/platform.js';
 
 export const LOCAL_EMBEDDING_DIM = 384;
 export const DEFAULT_LOCAL_EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
@@ -116,7 +117,7 @@ async function getNeuralWasmPipeline(options: {
 }): Promise<FeatureExtractionPipeline | null> {
   if (process.env.CODEPULSE_DISABLE_NEURAL_EMBEDDINGS === '1') return null;
   const cacheDir = resolveModelsCacheDir(options.cacheDir);
-  const canDownload = Boolean(options.allowModelDownload && !options.airGapMode);
+  const canDownload = Boolean(options.allowModelDownload && !isStrictOfflineMode(options.airGapMode));
   const isCached = await hasCachedNeuralModel(cacheDir);
   if (!isCached && !canDownload) return null;
 

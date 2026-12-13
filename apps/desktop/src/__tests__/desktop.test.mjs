@@ -140,8 +140,35 @@ test('Windows NSIS installer.nsh uses nsDialogs checkbox page (no MessageBox or 
   assert.match(yml, /deleteAppDataOnUninstall:\s*false/);
 });
 
-test('Desktop registers codepulse:// deep-link protocol, JumpList/Dock actions, Tray status & offline Monaco bundle', async () => {
+async function readAllTsUnder(dirPath) {
+  const entries = await fs.readdir(dirPath, { withFileTypes: true }).catch(() => []);
+  const chunks = [];
+  for (const e of entries) {
+    const full = path.join(dirPath, e.name);
+    if (e.isDirectory()) {
+      chunks.push(await readAllTsUnder(full));
+    } else if (e.isFile() && /\.tsx?$/i.test(e.name)) {
+      chunks.push(await fs.readFile(full, 'utf8'));
+    }
+  }
+  return chunks.join('\n');
+}
+
+async function readDesktopMainSources() {
   const mainTs = await fs.readFile(path.join(desktopRoot, 'src', 'main.ts'), 'utf8');
+  const modular = await readAllTsUnder(path.join(desktopRoot, 'src', 'desktop'));
+  return `${mainTs}\n${modular}`;
+}
+
+async function readUiMainSources() {
+  const webUiRoot = path.resolve(desktopRoot, '../web/src/ui');
+  const mainUi = await fs.readFile(path.join(webUiRoot, 'main.ts'), 'utf8');
+  const views = await readAllTsUnder(path.join(webUiRoot, 'views'));
+  return `${mainUi}\n${views}`;
+}
+
+test('Desktop registers codepulse:// deep-link protocol, JumpList/Dock actions, Tray status & offline Monaco bundle', async () => {
+  const mainTs = await readDesktopMainSources();
   const preloadTs = await fs.readFile(path.join(desktopRoot, 'src', 'preload.ts'), 'utf8');
 
   assert.match(mainTs, /setAsDefaultProtocolClient\('codepulse'\)/);
@@ -155,7 +182,7 @@ test('Desktop registers codepulse:// deep-link protocol, JumpList/Dock actions, 
 });
 
 test('Desktop v3.2.0 defines full File/Edit/Scan/View/Window/Help menus, Open Saved Report IPC, 20 themes & OS completion notifications', async () => {
-  const mainTs = await fs.readFile(path.join(desktopRoot, 'src', 'main.ts'), 'utf8');
+  const mainTs = await readDesktopMainSources();
   const preloadTs = await fs.readFile(path.join(desktopRoot, 'src', 'preload.ts'), 'utf8');
   const workerTs = await fs.readFile(path.join(desktopRoot, 'src', 'worker.ts'), 'utf8');
 
@@ -174,7 +201,7 @@ test('Desktop v3.2.0 defines full File/Edit/Scan/View/Window/Help menus, Open Sa
 });
 
 test('Desktop v3.2.0 enforces Electron sandbox hardening, render-process-gone recovery & crash telemetry', async () => {
-  const mainTs = await fs.readFile(path.join(desktopRoot, 'src', 'main.ts'), 'utf8');
+  const mainTs = await readDesktopMainSources();
   const workerTs = await fs.readFile(path.join(desktopRoot, 'src', 'worker.ts'), 'utf8');
 
   assert.match(mainTs, /contextIsolation:\s*true/);
@@ -188,34 +215,34 @@ test('Desktop v3.2.0 enforces Electron sandbox hardening, render-process-gone re
 });
 
 test('Desktop menu actions have 100% parity with web Cockpit UI handlers and zero emojis in theme labels', async () => {
-  const mainTs = await fs.readFile(path.join(desktopRoot, 'src', 'main.ts'), 'utf8');
-  const mainUiTs = await fs.readFile(path.resolve(desktopRoot, '../web/src/ui/main.ts'), 'utf8');
+  const mainTs = await readDesktopMainSources();
+  const mainUiTs = await readUiMainSources();
 
   assert.doesNotMatch(mainTs, /🌸|🌷/);
   assert.match(mainTs, /pendingMenuActions/);
   assert.match(mainTs, /help:spotlight-tour/);
 
-  const actionMatches = [...mainTs.matchAll(/dispatchMenuAction\('([^']+)'\)/g)].map((m) => m[1]);
-  assert.ok(actionMatches.length >= 25, 'Expected comprehensive menu actions in desktop main.ts');
+  const actionMatches = [...mainTs.matchAll(/dispatch(?:MenuAction)?\((?:state,\s*)?'([^']+)'\)/g)].map((m) => m[1]);
+  assert.ok(actionMatches.length >= 25, 'Expected comprehensive menu actions in desktop main/window modules');
   const PREFIXES = ['tab:', 'settings:', 'switch-theme:', 'switch-lang:', 'open-job:'];
   for (const act of actionMatches) {
     const matchedPrefix = PREFIXES.find((p) => act.startsWith(p));
     if (matchedPrefix) {
       assert.ok(
         mainUiTs.includes(`startsWith('${matchedPrefix}')`),
-        `Desktop prefix handler "${matchedPrefix}" missing in apps/web/src/ui/main.ts`
+        `Desktop prefix handler "${matchedPrefix}" missing in apps/web/src/ui/`
       );
       continue;
     }
     assert.ok(
       mainUiTs.includes(`'${act}'`) || mainUiTs.includes(`"${act}"`),
-      `Desktop menu action "${act}" is missing a corresponding handler in apps/web/src/ui/main.ts`
+      `Desktop menu action "${act}" is missing a corresponding handler in apps/web/src/ui/`
     );
   }
 });
 
 test('Desktop v3.2.2 prevents Windows updater re-download loops, detects Portable builds, releases locks before install & configures frameless chrome', async () => {
-  const mainTs = await fs.readFile(path.join(desktopRoot, 'src', 'main.ts'), 'utf8');
+  const mainTs = await readDesktopMainSources();
   const preloadTs = await fs.readFile(path.join(desktopRoot, 'src', 'preload.ts'), 'utf8');
 
   assert.doesNotMatch(mainTs, /autoUpdater\.autoDownload\s*=\s*desktopPrefs/);

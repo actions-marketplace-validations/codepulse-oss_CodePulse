@@ -18,6 +18,10 @@ export type SlashCommandName =
   | 'commit-fix'
   | 'revalidate'
   | 'explain'
+  | 'checks'
+  | 'ask'
+  | 'similar_issue'
+  | 'update_changelog'
   | 'question';
 
 export interface ParsedPrCommand {
@@ -68,7 +72,19 @@ const SLASH_ALIASES: Record<string, SlashCommandName> = {
   '/revalidate': 'revalidate',
   '/codepulse revalidate': 'revalidate',
   '/explain': 'explain',
-  '/codepulse explain': 'explain'
+  '/codepulse explain': 'explain',
+  '/checks': 'checks',
+  '/codepulse checks': 'checks',
+  '/ask': 'ask',
+  '/codepulse ask': 'ask',
+  '/similar_issue': 'similar_issue',
+  '/similar-issue': 'similar_issue',
+  '/codepulse similar_issue': 'similar_issue',
+  '/codepulse similar-issue': 'similar_issue',
+  '/update_changelog': 'update_changelog',
+  '/update-changelog': 'update_changelog',
+  '/codepulse update_changelog': 'update_changelog',
+  '/codepulse update-changelog': 'update_changelog'
 };
 
 /**

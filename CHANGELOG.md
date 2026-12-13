@@ -2,6 +2,24 @@
 
 All notable changes to **CodePulse** are documented in this file.
 
+## [3.4.0] - 2026-12-13
+
+### Cross-Layer Engine, Formal Proofs & Domain Scanners
+- **Cross-Layer Policy-to-Code & Contract Oracle:** Validates RBAC and security policies (`YAML`/`JSON`/`MD`), OpenAPI & GraphQL schema diffs (`@apidevtools/swagger-parser`, `@graphql-inspector/core`), and GDPR/PDPL RoPA data-inventory compliance directly against codebase routes and database access.
+- **Live Ephemeral Exploit Prover & PGlite SQL Migration Replay:** Reproduces exploitable findings in isolated Git worktrees (`EXPLOITED -> BLOCKED`) and replays PostgreSQL/Supabase/Drizzle/Prisma migrations inside real embedded WASM PostgreSQL (`@electric-sql/pglite`), including `(text, uuid)` / `(uuid, text)` Supabase `auth.uid()` compatibility.
+- **New Specialized Security & Efficiency Analyzers:** Added FinOps & GPU usage checks (`CP-FIN-*`), CI/CD pipeline & OWASP CI/CD checks, iOS `Info.plist`/Android Manifest auditing, CSS specificity/nesting checks (`postcss`), HTTP header checks, Supply-Chain typosquatting checks (`fastest-levenshtein`), Test Coverage Priority scoring, Flaky Test Detective, and Closed-Loop Coverage synthesis.
+- **Monorepo Workspace Graph & Worktree Auto-Split:** Supports npm, pnpm, Cargo, Go workspaces, and `.gitmodules` dependency graphs (`repo_groups`) plus isolated worktree module splitting.
+
+### PR Automation, Enterprise Governance, CLI, MCP & Cockpit UI
+- **High-Signal PR Feedback & Slash Commands:** Supports Quiet PR review mode, structured `30+`-file PR walkthroughs, Mermaid `sequenceDiagram`, `/describe`, `/checks`, `/ask`, `/similar_issue`, `/update_changelog` bot commands, reaction/reply rule feedback tuning, stacked PR resolution, and SHA-verified auto-resolve.
+- **Team Cockpit, Ed25519 Signed Licenses & Offline Bundles:** Added `jose` Ed25519 offline license verification, OIDC team authentication, immutable `policy_override_audit_log`, Hugging Face resumable range downloads, and self-contained Air-Gap bundles (`scripts/build-airgap-bundle.mjs` / `codepulse airgap-bundle export`).
+- **57 Full-Parity MCP Tools, Lazy CLI & Stdio LSP:** Modularized CLI (`args.ts` + lazy command router, `--depth quick|standard|deep`, `correlate`, `lsp`, `replay`, `license`, `airgap-bundle`, `showcase`) and added 5 new MCP tools (`57` total), plus a `vscode-languageserver` stdio server (`extensions/vscode-codepulse`).
+- **Cockpit UI Upgrades & Accurate Pre-Flight Estimation:** Integrated `@tanstack/table-core` findings table with `shiki` code highlighting, `cronstrue` human-readable schedule previews, Pull Requests triage view, Security & Policy Radar + Incident Correlator, Live Activity Flight Recorder SSE drawer, separate semantic slices vs AI request batches in Pre-Flight estimation, partial-coverage slice tracking, and reserved Verifier budget guarantees.
+
+### Verification & Release Readiness
+- **71-Case Real-World Benchmark (`npm run benchmark:real`):** **100.0% Precision**, **97.7% Recall**, **98.9% F1**, **0.0% False Positives**; **28-Case Public CVE Benchmark:** **100.0% Precision**, **95.5% Recall**, **97.7% F1**; plus `tinybench` latency regression checks (`< 15s` cold fast CLI scan).
+- **Zero Audit CVEs & Windows Stability:** `npm audit --omit=dev` passes with **0 vulnerabilities**, Electron utility workers enforce `--liftoff-only`, and desktop packaging excludes unused native binaries and downloaded weights.
+
 ## [3.3.2] - 2026-12-08
 
 ### Security & Supply-Chain Hardening

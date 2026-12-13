@@ -34,6 +34,7 @@ export interface ArchitectureConfig {
 export interface PrReviewRepoConfig {
   inlineLimit: number;
   incremental: boolean;
+  reviewNoise: 'quiet' | 'standard';
 }
 
 export interface CodePulseRepoConfig {
@@ -57,7 +58,8 @@ export const DEFAULT_CODEPULSE_REPO_CONFIG: CodePulseRepoConfig = {
   },
   prReview: {
     inlineLimit: 25,
-    incremental: true
+    incremental: true,
+    reviewNoise: 'quiet'
   }
 };
 
@@ -142,6 +144,10 @@ export function parseCodePulseYamlConfig(rawYaml: string): CodePulseRepoConfig {
       }
       if (prSection.incremental !== undefined) {
         cfg.prReview.incremental = prSection.incremental !== false && String(prSection.incremental) !== 'false';
+      }
+      const rawNoise = prSection.review_noise ?? prSection.reviewNoise;
+      if (rawNoise === 'standard' || rawNoise === 'quiet') {
+        cfg.prReview.reviewNoise = rawNoise;
       }
     }
   } catch {

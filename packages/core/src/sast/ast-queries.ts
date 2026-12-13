@@ -659,6 +659,34 @@ const GO_RULES: ScmRule[] = [
     suggestion: 'Use parameterized SQL queries (`db.Query("SELECT ... WHERE id = $1", id)`).'
   },
   {
+    id: 'CP-AST-SQLI-GO-CONCAT',
+    severity: 'critical',
+    category: 'security',
+    cwe: 'CWE-89',
+    captureName: 'bin',
+    query: `
+      (binary_expression
+        left: (_) @left
+        right: (_) @right
+      ) @bin
+    `,
+    predicate: (m) => {
+      const full = captureNode(m, 'bin')?.text ?? '';
+      const hasPlus = full.includes('+');
+      const hasSql = /["'`]\s*(?:SELECT|INSERT|UPDATE|DELETE)\b/i.test(full);
+      const right = captureNode(m, 'right');
+      const left = captureNode(m, 'left');
+      const hasDynamicOperand =
+        right?.type === 'identifier' ||
+        right?.type === 'selector_expression' ||
+        left?.type === 'identifier' ||
+        left?.type === 'selector_expression';
+      return hasPlus && hasSql && hasDynamicOperand;
+    },
+    message: 'Go SQL statement built by concatenating dynamic identifier (`+`) instead of bind parameters.',
+    suggestion: 'Use parameterized placeholders (`db.Query("SELECT ... WHERE id = $1", id)`).'
+  },
+  {
     id: 'CP-AST-CMD-GO-SH',
     severity: 'critical',
     category: 'security',

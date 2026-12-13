@@ -1,5 +1,5 @@
 name: "CodePulse AI Code Review"
-description: "Hybrid AST Blast-Radius + SAST + Two-Persona Debate code review & security gate powered by a single BYOK AI key."
+description: "Zero-config local-first AST Blast-Radius + SAST + Constitution + Multi-Pass verification & PR Review Gate."
 author: "CodePulse Maintainers"
 branding:
   icon: "shield"
@@ -11,17 +11,25 @@ inputs:
     required: false
     default: "debate"
   target:
-    description: "Scan target: branch_diff | main_full | directory"
+    description: "Scan target: auto | branch_diff | main_full | directory"
     required: false
-    default: "branch_diff"
+    default: "auto"
   base_ref:
-    description: "Base git ref for diff comparison"
+    description: "Base git ref for diff comparison (auto-detected on pull_request events when omitted)"
     required: false
-    default: "origin/main"
+    default: ""
   head_ref:
     description: "Head git ref for diff comparison"
     required: false
     default: "HEAD"
+  review_noise:
+    description: "PR comment verbosity: quiet (high-signal verified only, default) | standard"
+    required: false
+    default: "quiet"
+  post_pr:
+    description: "Auto-post PR inline suggestions, structured walkthrough & Check Run on pull_request events"
+    required: false
+    default: "true"
   ai_provider:
     description: "Single-key BYOK or keyless provider: pollinations-free | gemini | openai | anthropic | openrouter | ollama"
     required: false
@@ -35,11 +43,11 @@ inputs:
     required: false
     default: ""
   github_token:
-    description: "GitHub token for posting inline PR suggestions & summary"
+    description: "GitHub token for posting inline PR suggestions, Check Run status & summary"
     required: false
     default: "${{ github.token }}"
   fail_on_blocker:
-    description: "Fail the workflow step if Critical or High blockers remain open"
+    description: "Fail the workflow step if Critical blockers remain open"
     required: false
     default: "true"
   save_md:
@@ -82,6 +90,7 @@ runs:
         CODEPULSE_AI_PROVIDER: ${{ inputs.ai_provider }}
         CODEPULSE_AI_MODEL: ${{ inputs.ai_model }}
         CODEPULSE_AI_API_KEY: ${{ inputs.ai_api_key }}
+        CODEPULSE_REVIEW_NOISE: ${{ inputs.review_noise }}
         GITHUB_TOKEN: ${{ inputs.github_token }}
         INPUT_FAIL_ON_BLOCKER: ${{ inputs.fail_on_blocker }}
         INPUT_SAVE_MD: ${{ inputs.save_md }}
@@ -89,6 +98,8 @@ runs:
         INPUT_BASE_REF: ${{ inputs.base_ref }}
         INPUT_HEAD_REF: ${{ inputs.head_ref }}
         INPUT_MODE: ${{ inputs.mode }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_POST_PR: ${{ inputs.post_pr }}
       run: |
         WAIT_FLAG=""
         if [ "$INPUT_FAIL_ON_BLOCKER" = "true" ]; then
@@ -102,19 +113,34 @@ runs:
         if [ -n "$INPUT_SARIF_OUT" ]; then
           SARIF_ARGS+=(--sarif-out "$INPUT_SARIF_OUT")
         fi
+        RESOLVED_BASE="$INPUT_BASE_REF"
+        POST_PR_ARGS=()
+        if [ -z "$RESOLVED_BASE" ]; then
+          if [ -n "${GITHUB_BASE_REF:-}" ]; then
+            RESOLVED_BASE="origin/${GITHUB_BASE_REF}"
+          else
+            RESOLVED_BASE="origin/main"
+          fi
+        fi
+        if [ "$INPUT_POST_PR" = "true" ] && [ -n "${GITHUB_TOKEN:-}" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" -o "${GITHUB_EVENT_NAME:-}" = "pull_request_target" ]; then
+          POST_PR_ARGS+=(--post-pr)
+        fi
         if [ -f "${{ github.action_path }}/packages/cli/dist/index.js" ]; then
           CMD=(node "${{ github.action_path }}/packages/cli/dist/index.js")
         else
           CMD=(npx -y @codepulse-oss/cli@latest)
         fi
-        "${CMD[@]}" review --from "$INPUT_BASE_REF" --to "$INPUT_HEAD_REF" --mode "$INPUT_MODE" --json $WAIT_FLAG "${SAVE_ARGS[@]}" "${SARIF_ARGS[@]}" > codepulse-result.json || EXIT_CODE=$?
+        EXIT_CODE=0
+        "${CMD[@]}" review --from "$RESOLVED_BASE" --to "$INPUT_HEAD_REF" --mode "$INPUT_MODE" --json $WAIT_FLAG "${POST_PR_ARGS[@]}" "${SAVE_ARGS[@]}" "${SARIF_ARGS[@]}" > codepulse-result.json || EXIT_CODE=$?
         if [ -n "$INPUT_SARIF_OUT" ] && [ -f "$INPUT_SARIF_OUT" ]; then
           echo "sarif_file=$INPUT_SARIF_OUT" >> "$GITHUB_OUTPUT"
         fi
-        VERDICT=$(node -e "const r=JSON.parse(require('fs').readFileSync('codepulse-result.json','utf8')); console.log(r.verdict)")
-        PASSED=$(node -e "const r=JSON.parse(require('fs').readFileSync('codepulse-result.json','utf8')); console.log(r.merge_gate.passed)")
-        BLOCKERS=$(node -e "const r=JSON.parse(require('fs').readFileSync('codepulse-result.json','utf8')); console.log(r.merge_gate.blockers_count)")
-        echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
-        echo "merge_gate_passed=$PASSED" >> "$GITHUB_OUTPUT"
-        echo "blockers_count=$BLOCKERS" >> "$GITHUB_OUTPUT"
+        if [ -s codepulse-result.json ]; then
+          VERDICT=$(node -e "const r=JSON.parse(require('fs').readFileSync('codepulse-result.json','utf8')); console.log(r.verdict || 'needs-attention')")
+          PASSED=$(node -e "const r=JSON.parse(require('fs').readFileSync('codepulse-result.json','utf8')); console.log(Boolean(r.merge_gate?.passed))")
+          BLOCKERS=$(node -e "const r=JSON.parse(require('fs').readFileSync('codepulse-result.json','utf8')); console.log(r.merge_gate?.blockers_count ?? 0)")
+          echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
+          echo "merge_gate_passed=$PASSED" >> "$GITHUB_OUTPUT"
+          echo "blockers_count=$BLOCKERS" >> "$GITHUB_OUTPUT"
+        fi
         exit "${EXIT_CODE:-0}"

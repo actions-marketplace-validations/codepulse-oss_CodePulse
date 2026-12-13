@@ -290,4 +290,51 @@ CREATE TABLE IF NOT EXISTS pr_review_checkpoints (
 );
 
 CREATE INDEX IF NOT EXISTS idx_pr_review_checkpoints_repo ON pr_review_checkpoints(repo_id, pr_number);
+
+CREATE TABLE IF NOT EXISTS pr_rule_feedback (
+  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  rule_id TEXT NOT NULL,
+  thumbs_up INTEGER NOT NULL DEFAULT 0,
+  thumbs_down INTEGER NOT NULL DEFAULT 0,
+  fp_reports INTEGER NOT NULL DEFAULT 0,
+  ignore_reports INTEGER NOT NULL DEFAULT 0,
+  suppression_weight REAL NOT NULL DEFAULT 0,
+  auto_demoted INTEGER NOT NULL DEFAULT 0,
+  last_signal TEXT NOT NULL,
+  last_actor TEXT,
+  last_note TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (repo_id, rule_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pr_rule_feedback_repo ON pr_rule_feedback(repo_id, auto_demoted);
+
+CREATE TABLE IF NOT EXISTS policy_override_audit_log (
+  id TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL,
+  repo_id TEXT,
+  job_id TEXT,
+  finding_id TEXT,
+  actor TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  rule_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  prev_hash TEXT NOT NULL,
+  entry_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_policy_override_no_update
+BEFORE UPDATE ON policy_override_audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'policy_override_audit_log is immutable: UPDATE forbidden');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_policy_override_no_delete
+BEFORE DELETE ON policy_override_audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'policy_override_audit_log is immutable: DELETE forbidden');
+END;
+
+CREATE INDEX IF NOT EXISTS idx_policy_override_seq ON policy_override_audit_log(seq DESC);
 `;

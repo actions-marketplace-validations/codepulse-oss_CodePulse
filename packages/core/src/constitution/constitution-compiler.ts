@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { defu } from 'defu';
 import YAML from 'yaml';
 import { z } from 'zod';
+import { createGlobMatcher } from '../utils/config-parsers.js';
+import { extractProseRules } from './prose-rule-extractor.js';
 import {
   FindingCategorySchema,
   FindingSeveritySchema,
@@ -200,6 +203,9 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
     const forbidTarget = (forbidMatch?.[1] ?? forbidMatch?.[2])?.trim();
     if (forbidTarget) {
       const target = forbidTarget;
+      const pattern = /\(\s*\)$/.test(target)
+        ? `${escapeRegexLiteral(target.replace(/\s*\(\s*\)$/, ''))}\\s*\\(`
+        : escapeRegexLiteral(target);
       rules.push({
         id: makeRuleId(`${sourceFile}:forbid:${target}`),
         title: `Forbidden pattern "${target}"`,
@@ -210,7 +216,7 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
         locked: false,
         sourceFile,
         sourceLine: lineNum,
-        pattern: escapeRegexLiteral(target),
+        pattern,
         message: `Forbidden code construct \`${target}\` violates ${sourceFile}:${lineNum}.`,
         suggestion: `Remove \`${target}\` and follow ${sourceFile}:${lineNum}.`
       });
@@ -290,6 +296,11 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
         suggestion: `Route data through an approved service/API boundary instead of importing \`${importBan[2]}\` directly.`
       });
     }
+  }
+
+  // Append NLP-extracted English (compromise) & Arabic prose policies cleanly
+  for (const r of extractProseRules(sourceFile, content)) {
+    rules.push(r);
   }
 
   // Deduplicate by id
@@ -416,17 +427,27 @@ export async function evaluateConstitutionRules(options: {
   const compiled = activeRules
     .map((r) => {
       try {
+        const cleanGlob = r.pathGlob?.trim();
+        let globMatch: ((p: string) => boolean) | null = null;
+        if (cleanGlob) {
+          const picomatchFn = createGlobMatcher(cleanGlob, true);
+          const fallbackRe = globToRegExp(cleanGlob);
+          globMatch = (p: string) => picomatchFn(p) || (fallbackRe ? fallbackRe.test(p) : false);
+        }
         return {
           rule: r,
           regex: new RegExp(r.pattern),
           reqRegex: r.requiredPattern ? new RegExp(r.requiredPattern, 'i') : null,
-          globRegex: globToRegExp(r.pathGlob)
+          globMatch
         };
       } catch {
         return null;
       }
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const _mergeExample = (override: Partial<RepoConstitution>, base: RepoConstitution) => defu(override, base);
+  void _mergeExample;
 
   const findings: ReviewFinding[] = [];
   const seenKeys = new Set<string>();
@@ -446,7 +467,7 @@ export async function evaluateConstitutionRules(options: {
     const lines = content.split(/\r?\n/);
 
     for (const item of compiled) {
-      if (item.globRegex && !item.globRegex.test(posix)) continue;
+      if (item.globMatch && !item.globMatch(posix)) continue;
 
       if (item.rule.kind === 'require_guard') {
         if (item.regex.test(content) && item.reqRegex && !item.reqRegex.test(content)) {

@@ -2,14 +2,15 @@ import net from 'node:net';
 import { createRequire } from 'node:module';
 import {
   ConsecutiveBreaker,
-  DelegateBackoff,
   circuitBreaker,
   handleWhen,
-  retry,
-  type CircuitBreakerPolicy,
-  type IRetryBackoffContext
+  type CircuitBreakerPolicy
 } from 'cockatiel';
+import PQueue from 'p-queue';
 import { jsonrepair } from 'jsonrepair';
+import { getFlightRecorder } from '../telemetry/flight-recorder.js';
+import { isStrictOfflineMode } from '../utils/platform.js';
+import { streamSseEvents } from '../utils/sse-stream.js';
 
 const requireCore = createRequire(import.meta.url);
 let cachedCountTokens: ((text: string) => number) | null | undefined;
@@ -25,7 +26,7 @@ function getCountTokensFn(): ((text: string) => number) | null {
 }
 import { maskSecrets } from '../utils/platform.js';
 import { PrivacyFirewall } from './privacy-firewall.js';
-import type { AuditDepth, ReviewMode } from '../types/review.js';
+import { isDeepAuditDepth, type AuditDepth, type ReviewMode } from '../types/review.js';
 
 /**
  * Parse potentially malformed/fenced LLM JSON outputs deterministically via `jsonrepair`.
@@ -43,8 +44,65 @@ export function parseRepairedJson<T = unknown>(raw: string): T {
   }
 }
 
+export const DEFAULT_POLLINATIONS_PACE_MS = 46_000;
+const sharedPollinationsQueues = new Map<number, { queue: PQueue; lastDispatchedAt: number }>();
+
+function getPollinationsPacerEntry(intervalMs: number): { queue: PQueue; lastDispatchedAt: number } {
+  const normalized = Math.max(50, Math.round(intervalMs));
+  let entry = sharedPollinationsQueues.get(normalized);
+  if (!entry) {
+    entry = {
+      queue: new PQueue({ concurrency: 1, interval: normalized, intervalCap: 1 }),
+      lastDispatchedAt: 0
+    };
+    sharedPollinationsQueues.set(normalized, entry);
+  }
+  return entry;
+}
+
+function createAbortError(message = 'Request cancelled'): Error {
+  const err = new Error(message);
+  err.name = 'AbortError';
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError(typeof signal.reason === 'string' ? signal.reason : 'Operation aborted');
+  }
+}
+
+async function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    throwIfAborted(signal);
+    return;
+  }
+  throwIfAborted(signal);
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function combineAbortSignals(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
+}
+
 function isRetryableProviderError(err: unknown): boolean {
   const status = (err as { status?: number })?.status;
+  const code = (err as { code?: string })?.code;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (status === 402 && (code === 'FREE_LIMIT' || /retry after\s+\d+s|cooldown|free tier/i.test(msg))) {
+    return true;
+  }
   return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
@@ -185,6 +243,9 @@ export interface AiCompletionRequest {
   maxOutputTokens?: number;
   jsonMode?: boolean;
   useFastModel?: boolean;
+  signal?: AbortSignal;
+  maxCooldownWaitMs?: number;
+  onRateLimitWait?: (info: { provider: string; waitMs: number; remainingSec: number; message: string }) => void;
   onDiagnosticTrace?: (event: AiDiagnosticTraceEvent) => void;
 }
 
@@ -203,6 +264,12 @@ export interface ScanBudgetEstimate {
   filesCount: number;
   totalBytes: number;
   estimatedSliceCount: number;
+  semanticSliceCount?: number;
+  estimatedBatchCount?: number;
+  eligibleCodeFiles?: number;
+  testFilesCount?: number;
+  nonCodeFilesCount?: number;
+  estimatedDurationSec?: number;
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
   estimatedTotalTokens: number;
@@ -357,6 +424,11 @@ export function estimateScanBudget(params: {
   auditDepth?: AuditDepth;
   verifierProvider?: AiProviderKind;
   verifierModel?: string;
+  semanticSlicesCount?: number;
+  eligibleCodeFiles?: number;
+  testFilesCount?: number;
+  nonCodeFilesCount?: number;
+  hasApiKey?: boolean;
 }): ScanBudgetEstimate {
   const {
     filesCount,
@@ -367,41 +439,62 @@ export function estimateScanBudget(params: {
     fastModel,
     auditDepth = 'standard',
     verifierProvider,
-    verifierModel
+    verifierModel,
+    semanticSlicesCount,
+    eligibleCodeFiles,
+    testFilesCount,
+    nonCodeFilesCount,
+    hasApiKey = false
   } = params;
-  const effectiveBytes =
-    filesCount === 0
-      ? 0
-      : auditDepth === 'exhaustive_fortress'
-        ? Math.max(totalBytes, filesCount * 6800)
-        : Math.max(1024, totalBytes);
-  const sliceSize = auditDepth === 'exhaustive_fortress' ? 2 : mode === 'comprehensive' || mode === 'ultrareview' ? 4 : 6;
-  const estimatedSliceCount = filesCount === 0 ? 0 : Math.max(1, Math.ceil(filesCount / sliceSize));
 
-  const depthBoost = auditDepth === 'exhaustive_fortress' ? 2.6 : 1.0;
+  const effectiveAiFilesCount =
+    eligibleCodeFiles !== undefined ? Math.max(0, Math.min(filesCount, eligibleCodeFiles)) : filesCount;
+  const effectiveBytes =
+    effectiveAiFilesCount === 0
+      ? 0
+      : Math.max(1024, totalBytes);
+  const isDeepDepth = isDeepAuditDepth(auditDepth);
+  const batchFileSize = isDeepDepth ? 2 : auditDepth === 'quick' ? 8 : mode === 'comprehensive' || mode === 'ultrareview' ? 4 : 6;
+  const estimatedBatchCount =
+    effectiveAiFilesCount === 0 ? 0 : Math.max(1, Math.ceil(effectiveAiFilesCount / batchFileSize));
+  const estimatedSliceCount =
+    semanticSlicesCount !== undefined
+      ? effectiveAiFilesCount === 0 && filesCount === 0
+        ? 0
+        : Math.max(1, semanticSlicesCount)
+      : estimatedBatchCount;
+
+  const isKeylessPollinations = provider === 'pollinations-free' && !hasApiKey;
+  const depthBoost = isDeepDepth ? (isKeylessPollinations ? 1.2 : 1.65) : auditDepth === 'quick' ? 0.6 : 1.0;
   const modeMultiplier =
     (mode === 'fast'
-      ? 0.45
+      ? 0.0
       : mode === 'security' || mode === 'seo-geo'
         ? 0.75
         : mode === 'test-suite'
           ? 0.9
           : mode === 'debate'
-            ? 1.25
+            ? 1.15
             : mode === 'adversarial' || mode === 'ultrareview'
-              ? 1.75
+              ? 1.45
               : mode === 'comprehensive'
-                ? 2.1
+                ? 1.6
                 : 1.0) * depthBoost;
 
   const baseTokens = Math.ceil(effectiveBytes / 3.8);
-  const discoveryInputTokens = filesCount === 0 ? 0 : Math.round(baseTokens * modeMultiplier + estimatedSliceCount * 650);
-  const discoveryOutputTokens = filesCount === 0 ? 0 : Math.round(estimatedSliceCount * 420 * (mode === 'fast' ? 0.6 : 1));
+  const discoveryInputTokens =
+    mode === 'fast' || effectiveAiFilesCount === 0
+      ? 0
+      : Math.round(baseTokens * modeMultiplier + estimatedBatchCount * 420);
+  const discoveryOutputTokens =
+    mode === 'fast' || effectiveAiFilesCount === 0
+      ? 0
+      : Math.round(estimatedBatchCount * 320);
 
   const hasSeparateVerifier = Boolean(verifierModel && mode !== 'fast' && mode !== 'security' && mode !== 'seo-geo');
   const verifierInputTokens =
-    hasSeparateVerifier && filesCount > 0 ? Math.round(discoveryInputTokens * 0.32 + estimatedSliceCount * 240) : 0;
-  const verifierOutputTokens = hasSeparateVerifier && filesCount > 0 ? Math.round(discoveryOutputTokens * 0.45) : 0;
+    hasSeparateVerifier && effectiveAiFilesCount > 0 ? Math.round(discoveryInputTokens * 0.25 + estimatedSliceCount * 220) : 0;
+  const verifierOutputTokens = hasSeparateVerifier && effectiveAiFilesCount > 0 ? Math.round(discoveryOutputTokens * 0.35) : 0;
 
   const estimatedInputTokens = discoveryInputTokens + verifierInputTokens;
   const estimatedOutputTokens = discoveryOutputTokens + verifierOutputTokens;
@@ -424,10 +517,25 @@ export function estimateScanBudget(params: {
     : Number(((verifierInputTokens / 1_000_000) * verifierRates.input + (verifierOutputTokens / 1_000_000) * verifierRates.output).toFixed(4));
   const estimatedCostUsd = Number((discoveryCostUsd + verifierCostUsd).toFixed(4));
 
+  const estimatedDurationSec =
+    filesCount === 0
+      ? 0
+      : mode === 'fast'
+        ? Math.max(1, Math.ceil(filesCount * 0.04))
+        : isKeylessPollinations
+          ? Math.max(5, estimatedBatchCount * 46)
+          : Math.max(2, Math.ceil(estimatedBatchCount * 3.5));
+
   return {
     filesCount,
     totalBytes,
     estimatedSliceCount,
+    semanticSliceCount: semanticSlicesCount ?? estimatedSliceCount,
+    estimatedBatchCount,
+    ...(eligibleCodeFiles !== undefined ? { eligibleCodeFiles } : {}),
+    ...(testFilesCount !== undefined ? { testFilesCount } : {}),
+    ...(nonCodeFilesCount !== undefined ? { nonCodeFilesCount } : {}),
+    estimatedDurationSec,
     estimatedInputTokens,
     estimatedOutputTokens,
     estimatedTotalTokens,
@@ -451,8 +559,22 @@ export class TokenBudgetExceededError extends Error {
 
 export class TokenBudgeter {
   private usedTokens = 0;
+  private discoverySoftCeiling: number | null = null;
 
   constructor(public maxTokensPerJob: number = 120_000) {}
+
+  reserveVerificationQuota(reserveFraction = 0.2): void {
+    if (this.maxTokensPerJob === 0) {
+      this.discoverySoftCeiling = null;
+      return;
+    }
+    const clamped = Math.max(0.05, Math.min(0.45, reserveFraction));
+    this.discoverySoftCeiling = Math.max(1, Math.floor(this.maxTokensPerJob * (1 - clamped)));
+  }
+
+  unlockReservedVerificationQuota(): void {
+    this.discoverySoftCeiling = null;
+  }
 
   adjustDynamicJobBudget(dynamicMinBudget: number, explicitUserCap?: number): void {
     if (explicitUserCap === 0 || this.maxTokensPerJob === 0) {
@@ -489,17 +611,20 @@ export class TokenBudgeter {
 
   getRemainingTokens(): number {
     if (this.maxTokensPerJob === 0) return Number.MAX_SAFE_INTEGER;
-    return Math.max(0, this.maxTokensPerJob - this.usedTokens);
+    const cap = this.discoverySoftCeiling !== null ? this.discoverySoftCeiling : this.maxTokensPerJob;
+    return Math.max(0, cap - this.usedTokens);
   }
 
   canAfford(estimatedTokens: number): boolean {
     if (this.maxTokensPerJob === 0) return true;
-    return this.usedTokens + estimatedTokens <= this.maxTokensPerJob;
+    const cap = this.discoverySoftCeiling !== null ? this.discoverySoftCeiling : this.maxTokensPerJob;
+    return this.usedTokens + estimatedTokens <= cap;
   }
 
   assertCanAfford(estimatedTokens: number): void {
     if (!this.canAfford(estimatedTokens)) {
-      throw new TokenBudgetExceededError(this.usedTokens + estimatedTokens, this.maxTokensPerJob);
+      const cap = this.discoverySoftCeiling !== null ? this.discoverySoftCeiling : this.maxTokensPerJob;
+      throw new TokenBudgetExceededError(this.usedTokens + estimatedTokens, cap);
     }
   }
 
@@ -523,7 +648,7 @@ export function resolveAiConfigFromEnv(overrides: Partial<AiProviderConfig> = {}
   const envProvider = (overrides.provider ?? process.env.CODEPULSE_AI_PROVIDER ?? 'gemini') as AiProviderKind;
 
   const providerKeyEnv: Record<AiProviderKind, string[]> = {
-    'pollinations-free': [],
+    'pollinations-free': ['POLLINATIONS_API_KEY'],
     gemini: ['GEMINI_API_KEY', 'CODEPULSE_AI_API_KEY'],
     openai: ['OPENAI_API_KEY', 'CODEPULSE_AI_API_KEY'],
     anthropic: ['ANTHROPIC_API_KEY', 'CODEPULSE_AI_API_KEY'],
@@ -576,13 +701,15 @@ export function resolveAiConfigFromEnv(overrides: Partial<AiProviderConfig> = {}
     maxOutputTokens: overrides.maxOutputTokens ?? 8192,
     timeoutMs: overrides.timeoutMs ?? 90_000,
     customHeaders: overrides.customHeaders,
-    airGapMode: overrides.airGapMode ?? process.env.CODEPULSE_AIR_GAP === 'true',
+    airGapMode: isStrictOfflineMode(overrides.airGapMode),
     proxyUrl: overrides.proxyUrl ?? (process.env.HTTPS_PROXY || process.env.HTTP_PROXY || undefined),
     maxRetries: overrides.maxRetries ?? Number(process.env.CODEPULSE_AI_MAX_RETRIES ?? 5),
     maxTokensPerJob: overrides.maxTokensPerJob ?? Number(process.env.CODEPULSE_MAX_TOKENS_PER_JOB ?? 120_000),
     paceIntervalMs:
       overrides.paceIntervalMs ??
-      (envProvider === 'pollinations-free' && !overrides.fetchImpl ? 1200 : 0),
+      (envProvider === 'pollinations-free' && !(apiKey && apiKey.trim()) && !overrides.fetchImpl
+        ? DEFAULT_POLLINATIONS_PACE_MS
+        : 0),
     privacyFirewall:
       envProvider === 'pollinations-free'
         ? true
@@ -635,13 +762,63 @@ export class ByokAiClient {
     return breaker;
   }
 
-  private async waitForPaceSlot(paceIntervalMs?: number): Promise<void> {
+  private async waitForPaceSlot(
+    cfg: AiProviderConfig,
+    req?: Pick<AiCompletionRequest, 'signal' | 'onRateLimitWait' | 'maxCooldownWaitMs'>
+  ): Promise<void> {
+    throwIfAborted(req?.signal);
+    const hasApiKey = Boolean(cfg.apiKey && cfg.apiKey.trim().length > 0);
+    // Bypass 45s/46s free throttle automatically when the user supplies an API key
+    if (cfg.provider === 'pollinations-free' && hasApiKey && cfg.paceIntervalMs === undefined) {
+      return;
+    }
+    const paceIntervalMs =
+      cfg.paceIntervalMs ??
+      (cfg.provider === 'pollinations-free' && !hasApiKey && !cfg.fetchImpl ? DEFAULT_POLLINATIONS_PACE_MS : 0);
     if (!paceIntervalMs || paceIntervalMs <= 0) return;
+
+    if (cfg.provider === 'pollinations-free' && !hasApiKey) {
+      const entry = getPollinationsPacerEntry(paceIntervalMs);
+      const q = entry.queue;
+      const elapsedSinceLast = entry.lastDispatchedAt > 0 ? Date.now() - entry.lastDispatchedAt : paceIntervalMs;
+      const estimatedWaitMs = Math.max(0, paceIntervalMs - elapsedSinceLast);
+      if (
+        req?.maxCooldownWaitMs !== undefined &&
+        (q.pending > 0 || q.size > 0 || estimatedWaitMs > req.maxCooldownWaitMs)
+      ) {
+        const remainingSec = Math.max(1, Math.ceil(estimatedWaitMs / 1000));
+        const fastErr = new Error(
+          `Pollinations free tier cooldown active — next slot in ${remainingSec}s (skipped in fast mode; supply a Pollinations API key to bypass).`
+        ) as Error & { status?: number; retryAfterMs?: number; code?: string };
+        fastErr.status = 402;
+        fastErr.code = 'FREE_LIMIT';
+        fastErr.retryAfterMs = estimatedWaitMs;
+        throw fastErr;
+      }
+      if (q.pending > 0 || q.size > 0 || estimatedWaitMs > 1000) {
+        const remainingSec = Math.max(1, Math.ceil((estimatedWaitMs || paceIntervalMs) / 1000));
+        const msg = `Queued for Pollinations free tier pacer (${remainingSec}s cooldown; supply a Pollinations API key to bypass).`;
+        req?.onRateLimitWait?.({ provider: cfg.provider, waitMs: estimatedWaitMs || paceIntervalMs, remainingSec, message: msg });
+        getFlightRecorder().record({ level: 'info', source: 'ai', event: 'pollinations_queue', message: msg });
+      }
+      await q.add(async () => {
+        throwIfAborted(req?.signal);
+        const now = Date.now();
+        entry.lastDispatchedAt = now;
+        this.lastDispatchedAtMs = now;
+      }, req?.signal ? { signal: req.signal } : undefined);
+      return;
+    }
+
     const next = this.paceChain.then(async () => {
+      throwIfAborted(req?.signal);
       const now = Date.now();
       const waitMs = this.lastDispatchedAtMs > 0 ? paceIntervalMs - (now - this.lastDispatchedAtMs) : 0;
       if (waitMs > 0) {
-        await new Promise((r) => setTimeout(r, waitMs));
+        if (req?.maxCooldownWaitMs !== undefined && waitMs > req.maxCooldownWaitMs) {
+          throw new Error(`Provider pace wait (${Math.ceil(waitMs / 1000)}s) exceeds fast-mode cap.`);
+        }
+        await abortableDelay(waitMs, req?.signal);
       }
       this.lastDispatchedAtMs = Date.now();
     });
@@ -691,10 +868,10 @@ export class ByokAiClient {
   }
 
   private assertAirGapPermitted(cfg: AiProviderConfig, targetUrl: string): void {
-    if (!cfg.airGapMode) return;
+    if (!isStrictOfflineMode(cfg.airGapMode)) return;
     if (!isLocalOrLanHost(targetUrl)) {
       throw new Error(
-        `Strict Air-Gap Mode is active: blocked outbound AI request to "${new URL(targetUrl).hostname}". Use Ollama, LM Studio, LocalAI, or Jan on localhost.`
+        `Strict Air-Gap / CODEPULSE_OFFLINE Mode is active: blocked outbound AI request to "${new URL(targetUrl).hostname}". Use Ollama, LM Studio, LocalAI, or Jan on localhost.`
       );
     }
   }
@@ -805,7 +982,7 @@ export class ByokAiClient {
     }
 
     try {
-      const res = await this.withRateLimitRetry(() => this.dispatchRequest(cfg, req, model), cfg);
+      const res = await this.withRateLimitRetry(() => this.dispatchRequest(cfg, req, model), cfg, req);
       req.onDiagnosticTrace?.({
         outcome: 'ok',
         provider: cfg.provider,
@@ -859,7 +1036,7 @@ export class ByokAiClient {
     const estimatedInput = TokenBudgeter.estimateTokens(safeSystem + safeUser);
     this.budgeter.assertCanAfford(estimatedInput);
 
-    await this.waitForPaceSlot(this.config.paceIntervalMs);
+    await this.waitForPaceSlot(this.config, req);
 
     const model = req.useFastModel && this.config.fastModel ? this.config.fastModel : this.config.model;
     const sanitizedReq = {
@@ -874,8 +1051,18 @@ export class ByokAiClient {
       const response = await this.dispatchWith413Bisect(this.config, sanitizedReq, model, 0);
       this.budgeter.recordUsage(response.totalTokens || estimatedInput + TokenBudgeter.estimateTokens(response.text));
       const restoredText = redactedCount > 0 ? this.firewall.restoreNonSecrets(response.text) : response.text;
+      getFlightRecorder().record({
+        level: 'info',
+        source: 'ai',
+        event: 'ai_complete',
+        message: `${response.provider}/${response.model} completed (${response.totalTokens} tokens)`,
+        detail: { provider: response.provider, model: response.model, tokens: response.totalTokens }
+      });
       return { ...response, text: restoredText, redactedItemsCount: redactedCount, usedFallback: false };
     } catch (primaryErr) {
+      if ((primaryErr as Error)?.name === 'AbortError' || req.signal?.aborted) {
+        throw primaryErr;
+      }
       const status = (primaryErr as { status?: number })?.status;
       const fallbacks = [
         ...(this.config.fallbackChain ?? []),
@@ -883,7 +1070,7 @@ export class ByokAiClient {
       ];
       const shouldFailover =
         fallbacks.length > 0 &&
-        (status === 413 || status === 429 || status === 502 || status === 503 || status === 504 || status === undefined);
+        (status === 402 || status === 413 || status === 429 || status === 502 || status === 503 || status === 504 || status === undefined);
 
       if (!shouldFailover) {
         throw primaryErr;
@@ -929,7 +1116,7 @@ export class ByokAiClient {
     const estimatedInput = TokenBudgeter.estimateTokens(safeSystem + safeUser);
     this.budgeter.assertCanAfford(estimatedInput);
 
-    await this.waitForPaceSlot(this.config.paceIntervalMs);
+    await this.waitForPaceSlot(this.config, req);
     const model = req.useFastModel && this.config.fastModel ? this.config.fastModel : this.config.model;
     const sanitizedReq = {
       ...req,
@@ -980,14 +1167,14 @@ export class ByokAiClient {
       'Content-Type': 'application/json',
       ...(cfg.customHeaders ?? {})
     };
-    if (cfg.apiKey && cfg.provider !== 'pollinations-free') headers.Authorization = `Bearer ${cfg.apiKey}`;
+    if (cfg.apiKey && cfg.apiKey.trim()) headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
 
     const timeoutMs = Math.max(5000, Math.min(300_000, cfg.timeoutMs ?? 90_000));
     const isOpenAiReasoning = /^(?:openai\/)?o[134](?:[-_]|$)/i.test(model);
     const res = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: combineAbortSignals(req.signal, timeoutMs),
       body: JSON.stringify({
         model,
         stream: true,
@@ -1015,30 +1202,19 @@ export class ByokAiClient {
       return { text, promptTokens: pTok, completionTokens: cTok, totalTokens: pTok + cTok, model, provider: cfg.provider };
     }
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let fullText = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        try {
-          const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
-          const delta = parsed.choices?.[0]?.delta?.content ?? '';
-          if (delta) {
-            fullText += delta;
-            onChunk(delta);
-          }
-        } catch {
-          // ignore malformed SSE fragment
+    for await (const sseEvent of streamSseEvents(res.body, { signal: req.signal })) {
+      const payload = sseEvent.data.trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
+        const delta = parsed.choices?.[0]?.delta?.content ?? '';
+        if (delta) {
+          fullText += delta;
+          onChunk(delta);
         }
+      } catch {
+        // ignore malformed SSE fragment
       }
     }
     const pTok = TokenBudgeter.estimateTokens(req.systemPrompt + req.userPrompt);
@@ -1046,25 +1222,54 @@ export class ByokAiClient {
     return { text: fullText, promptTokens: pTok, completionTokens: cTok, totalTokens: pTok + cTok, model, provider: cfg.provider };
   }
 
-  private async withRateLimitRetry<T>(fn: () => Promise<T>, cfg: AiProviderConfig = this.config): Promise<T> {
+  private async withRateLimitRetry<T>(
+    fn: () => Promise<T>,
+    cfg: AiProviderConfig = this.config,
+    req?: Pick<AiCompletionRequest, 'signal' | 'onRateLimitWait' | 'maxCooldownWaitMs'>
+  ): Promise<T> {
     const maxRetries = Math.max(0, cfg.maxRetries ?? this.config.maxRetries ?? 5);
     const breaker = this.getCircuitBreaker(cfg);
-    if (maxRetries === 0) {
-      return breaker.execute(() => fn());
+    const hasFallbacks =
+      cfg === this.config &&
+      ((this.config.fallbackChain?.length ?? 0) > 0 || Boolean(this.config.fallbackProvider));
+    let attempt = 0;
+    let longCooldownRetries = 0;
+    while (true) {
+      throwIfAborted(req?.signal);
+      try {
+        return await breaker.execute(() => fn());
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || req?.signal?.aborted) {
+          throw err;
+        }
+        attempt++;
+        const status = (err as { status?: number })?.status;
+        if (attempt > maxRetries || !isRetryableProviderError(err)) {
+          throw err;
+        }
+        if (hasFallbacks && (status === 402 || status === 429)) {
+          // Prefer instant failover to a configured backup provider over sleeping ~45s
+          throw err;
+        }
+        const retryAfterMs = (err as { retryAfterMs?: number } | undefined)?.retryAfterMs;
+        const baseDelay = retryAfterMs ?? Math.min(30_000, 500 * Math.pow(2, attempt - 1));
+        const waitMs = baseDelay + Math.floor(Math.random() * 250);
+        if (req?.maxCooldownWaitMs !== undefined && waitMs > req.maxCooldownWaitMs) {
+          throw err;
+        }
+        if (waitMs > 10_000) {
+          longCooldownRetries++;
+          if (longCooldownRetries > 1) {
+            throw err;
+          }
+        }
+        const remainingSec = Math.max(1, Math.ceil(waitMs / 1000));
+        const msg = `${cfg.provider} cooldown (${remainingSec}s remaining before retry ${attempt}/${maxRetries})`;
+        req?.onRateLimitWait?.({ provider: cfg.provider, waitMs, remainingSec, message: msg });
+        getFlightRecorder().record({ level: 'warn', source: 'ai', event: 'rate_limit_wait', message: msg });
+        await abortableDelay(waitMs, req?.signal);
+      }
     }
-    const backoff = new DelegateBackoff<IRetryBackoffContext<unknown>>((ctx) => {
-      const err = 'error' in ctx.result ? ctx.result.error : undefined;
-      const retryAfterMs = (err as { retryAfterMs?: number } | undefined)?.retryAfterMs;
-      const exponent = Math.max(0, ctx.attempt - 1);
-      const baseDelay = retryAfterMs ?? Math.min(30_000, 500 * Math.pow(2, exponent));
-      const jitter = Math.floor(Math.random() * 250);
-      return baseDelay + jitter;
-    });
-    const policy = retry(handleWhen(isRetryableProviderError), {
-      maxAttempts: maxRetries,
-      backoff
-    });
-    return policy.execute(() => breaker.execute(() => fn()));
   }
 
   private async dispatchRequest(cfg: AiProviderConfig, req: AiCompletionRequest, model: string): Promise<AiCompletionResponse> {
@@ -1080,14 +1285,66 @@ export class ByokAiClient {
 
   private async handleErrorResponse(res: Response, provider: string): Promise<never> {
     const retryHeader = res.headers.get('retry-after');
-    const retryAfterMs = retryHeader && /^\d+$/.test(retryHeader) ? Number(retryHeader) * 1000 : undefined;
-    const bodyText = maskSecrets(await res.text().catch(() => ''));
-    const err = new Error(`${provider} API error (${res.status}): ${bodyText.slice(0, 400)}`) as Error & {
+    let retryAfterMs = retryHeader && /^\d+$/.test(retryHeader) ? Number(retryHeader) * 1000 : undefined;
+    const rawBody = await res.text().catch(() => '');
+    const bodyText = maskSecrets(rawBody);
+    let parsedCode: string | undefined;
+    let parsedMsg = bodyText;
+    try {
+      const j = JSON.parse(bodyText) as {
+        error?: string | { code?: string; message?: string };
+        code?: string;
+        message?: string;
+        retryAfter?: number;
+      };
+      if (j && typeof j === 'object') {
+        if (typeof j.error === 'object' && j.error) {
+          parsedCode = j.error.code || j.code;
+          parsedMsg = j.error.message || j.message || bodyText;
+        } else {
+          parsedCode = j.code || (typeof j.error === 'string' && j.error.length < 48 ? j.error : undefined);
+          parsedMsg = j.message || (typeof j.error === 'string' ? j.error : bodyText);
+        }
+        if (typeof j.retryAfter === 'number' && Number.isFinite(j.retryAfter) && j.retryAfter > 0) {
+          retryAfterMs = Math.round(j.retryAfter * 1000);
+        }
+      }
+    } catch {
+      // Non-JSON error body
+    }
+
+    const retryMatch = /retry\s+after\s+(\d+)\s*s/i.exec(parsedMsg) || /retry\s+after\s+(\d+)\s*s/i.exec(bodyText);
+    if (retryMatch && retryMatch[1]) {
+      retryAfterMs = Number(retryMatch[1]) * 1000;
+    }
+
+    let friendlyMessage: string;
+    if ((res.status === 402 || res.status === 429) && (parsedCode === 'FREE_LIMIT' || retryAfterMs)) {
+      const waitSec = retryAfterMs ? Math.max(1, Math.ceil(retryAfterMs / 1000)) : 45;
+      friendlyMessage =
+        provider === 'pollinations-free'
+          ? `Pollinations free tier cooldown active — retry after ${waitSec}s (or supply a Pollinations API key in Settings to bypass the wait).`
+          : `${provider} rate limit reached (${res.status}) — retry after ${waitSec}s.`;
+    } else {
+      friendlyMessage = `${provider} API error (${res.status}): ${parsedMsg.slice(0, 320)}`;
+    }
+
+    getFlightRecorder().record({
+      level: res.status >= 500 ? 'error' : 'warn',
+      source: 'ai',
+      event: parsedCode || `HTTP_${res.status}`,
+      statusCode: res.status,
+      message: friendlyMessage
+    });
+
+    const err = new Error(friendlyMessage) as Error & {
       status?: number;
       retryAfterMs?: number;
+      code?: string;
     };
     err.status = res.status;
     err.retryAfterMs = retryAfterMs;
+    if (parsedCode) err.code = parsedCode;
     throw err;
   }
 
@@ -1114,7 +1371,7 @@ export class ByokAiClient {
         ...(cfg.apiKey ? { 'x-goog-api-key': cfg.apiKey } : {}),
         ...(cfg.customHeaders ?? {})
       },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: combineAbortSignals(req.signal, timeoutMs),
       body: JSON.stringify(body)
     });
     if (!res.ok) await this.handleErrorResponse(res, 'Gemini');
@@ -1149,7 +1406,7 @@ export class ByokAiClient {
         'anthropic-version': '2023-06-01',
         ...(cfg.customHeaders ?? {})
       },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: combineAbortSignals(req.signal, timeoutMs),
       body: JSON.stringify({
         model,
         system: req.systemPrompt,
@@ -1187,8 +1444,8 @@ export class ByokAiClient {
       'Content-Type': 'application/json',
       ...(cfg.customHeaders ?? {})
     };
-    if (cfg.apiKey && cfg.provider !== 'pollinations-free') {
-      headers.Authorization = `Bearer ${cfg.apiKey}`;
+    if (cfg.apiKey && cfg.apiKey.trim()) {
+      headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
     }
 
     const isOpenAiReasoning = /^(?:openai\/)?o[134](?:[-_]|$)/i.test(model);
@@ -1203,7 +1460,7 @@ export class ByokAiClient {
     const res = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: combineAbortSignals(req.signal, timeoutMs),
       body: JSON.stringify({
         model,
         ...(isOpenAiReasoning

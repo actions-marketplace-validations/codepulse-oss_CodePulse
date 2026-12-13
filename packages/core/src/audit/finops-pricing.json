@@ -1,0 +1,15 @@
+{
+  "version": "3.4.0",
+  "ratesMonthlyUsd": {
+    "aws_nat_gateway": 32.85,
+    "aws_alb": 16.43,
+    "aws_gpu_instance_g4dn": 384.0,
+    "aws_gpu_instance_p4d": 23900.0,
+    "aws_rds_xlarge_multi_az": 520.0,
+    "aws_ebs_gp2_per_gb": 0.1,
+    "aws_ebs_gp3_per_gb": 0.08,
+    "k8s_nvidia_gpu_pod": 420.0,
+    "k8s_loadbalancer_service": 18.0,
+    "bigquery_full_scan_tb": 5.0
+  }
+}

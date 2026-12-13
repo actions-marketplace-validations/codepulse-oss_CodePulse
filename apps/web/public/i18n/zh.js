@@ -289,7 +289,7 @@
   "optModeTestSuite": "测试套件与高风险覆盖审计",
   "lblAuditDepth": "审计深度",
   "optDepthStandard": "标准模式",
-  "optDepthFortress": "穷尽堡垒模式（全量多阶段深扫）",
+  "optDepthFortress": "深度多阶段全面审计",
   "lblPassiveDast": "被动 DAST 与前端 JS 依赖体检",
   "btnSelectiveRetest": "Diff 增量精准重测",
   "btnVerifyRuntime": "运行时闭环验证",

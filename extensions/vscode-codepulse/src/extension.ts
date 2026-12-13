@@ -1,5 +1,12 @@
-import * as vscode from 'vscode';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
+import {
+  LanguageClient,
+  TransportKind,
+  type LanguageClientOptions,
+  type ServerOptions
+} from 'vscode-languageclient/node';
 
 interface RemoteFinding {
   id: string;
@@ -14,11 +21,15 @@ interface RemoteFinding {
   status: string;
 }
 
+let lspClient: LanguageClient | undefined;
+
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration('codepulse');
   const serverUrl = (cfg.get<string>('serverUrl') || 'http://127.0.0.1:4310').replace(/\/+$/, '');
   const authToken = cfg.get<string>('authToken') || '';
-  return { serverUrl, authToken };
+  const cliPath = (cfg.get<string>('cliPath') || '').trim();
+  const enableLsp = cfg.get<boolean>('enableLsp', true) !== false;
+  return { serverUrl, authToken, cliPath, enableLsp };
 }
 
 async function apiFetch<T>(apiPath: string, init?: RequestInit): Promise<T> {
@@ -42,6 +53,36 @@ function mapSeverity(sev: string): vscode.DiagnosticSeverity {
   return vscode.DiagnosticSeverity.Information;
 }
 
+function resolveLspServerOptions(workspacePath: string | undefined, explicitCliPath: string): ServerOptions | null {
+  if (explicitCliPath && fs.existsSync(explicitCliPath)) {
+    if (explicitCliPath.endsWith('.js') || explicitCliPath.endsWith('.mjs') || explicitCliPath.endsWith('.cjs')) {
+      return {
+        run: { module: explicitCliPath, args: ['lsp', '--stdio', ...(workspacePath ? ['--repo', workspacePath] : [])], transport: TransportKind.stdio },
+        debug: { module: explicitCliPath, args: ['lsp', '--stdio', ...(workspacePath ? ['--repo', workspacePath] : [])], transport: TransportKind.stdio }
+      };
+    }
+    return {
+      run: { command: explicitCliPath, args: ['lsp', '--stdio', ...(workspacePath ? ['--repo', workspacePath] : [])] },
+      debug: { command: explicitCliPath, args: ['lsp', '--stdio', ...(workspacePath ? ['--repo', workspacePath] : [])] }
+    };
+  }
+
+  if (workspacePath) {
+    const monorepoCli = path.join(workspacePath, 'packages', 'cli', 'dist', 'index.js');
+    if (fs.existsSync(monorepoCli)) {
+      return {
+        run: { module: monorepoCli, args: ['lsp', '--stdio', '--repo', workspacePath], transport: TransportKind.stdio },
+        debug: { module: monorepoCli, args: ['lsp', '--stdio', '--repo', workspacePath], transport: TransportKind.stdio }
+      };
+    }
+  }
+
+  return {
+    run: { command: 'codepulse', args: ['lsp', '--stdio', ...(workspacePath ? ['--repo', workspacePath] : [])] },
+    debug: { command: 'codepulse', args: ['lsp', '--stdio', ...(workspacePath ? ['--repo', workspacePath] : [])] }
+  };
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const diagnostics = vscode.languages.createDiagnosticCollection('codepulse');
   context.subscriptions.push(diagnostics);
@@ -53,6 +94,56 @@ export function activate(context: vscode.ExtensionContext): void {
   statusBar.show();
   context.subscriptions.push(statusBar);
 
+  const cfg = getConfig();
+  const folderPath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (cfg.enableLsp) {
+    const serverOptions = resolveLspServerOptions(folderPath, cfg.cliPath);
+    if (serverOptions) {
+      const clientOptions: LanguageClientOptions = {
+        documentSelector: [
+          { scheme: 'file', language: 'typescript' },
+          { scheme: 'file', language: 'typescriptreact' },
+          { scheme: 'file', language: 'javascript' },
+          { scheme: 'file', language: 'javascriptreact' },
+          { scheme: 'file', language: 'python' },
+          { scheme: 'file', language: 'go' },
+          { scheme: 'file', language: 'rust' },
+          { scheme: 'file', language: 'sql' }
+        ],
+        synchronize: {
+          fileEvents: vscode.workspace.createFileSystemWatcher('**/.codepulse/constitution.yml')
+        }
+      };
+      try {
+        lspClient = new LanguageClient('codepulseLsp', 'CodePulse Security & AST LSP', serverOptions, clientOptions);
+        void lspClient.start().catch(() => {
+          lspClient = undefined;
+        });
+      } catch {
+        lspClient = undefined;
+      }
+    }
+  }
+
+  // URI deep-link handler for `vscode://codepulse-oss.codepulse-companion/open?file=...&line=...`
+  context.subscriptions.push(
+    vscode.window.registerUriHandler({
+      async handleUri(uri: vscode.Uri): Promise<void> {
+        const params = new URLSearchParams(uri.query);
+        const targetFile = params.get('file');
+        const line = Math.max(1, Number(params.get('line') || '1') || 1);
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        if (!targetFile || !folder) return;
+        const abs = path.isAbsolute(targetFile) ? targetFile : path.resolve(folder.uri.fsPath, targetFile);
+        const doc = await vscode.workspace.openTextDocument(abs);
+        const editor = await vscode.window.showTextDocument(doc);
+        const pos = new vscode.Position(line - 1, 0);
+        editor.selection = new vscode.Selection(pos, pos);
+        editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+      }
+    })
+  );
+
   async function refreshDiagnostics(): Promise<void> {
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) return;
@@ -61,21 +152,23 @@ export function activate(context: vscode.ExtensionContext): void {
       const wsPath = path.resolve(folder.uri.fsPath).toLowerCase();
       const repo = reposRes.repos.find((r) => r.localPath && path.resolve(r.localPath).toLowerCase() === wsPath);
       if (!repo) {
-        statusBar.text = '$(shield) CodePulse (Unregistered)';
+        statusBar.text = `$(shield) CodePulse${lspClient ? ' LSP' : ''} (Unregistered)`;
         return;
       }
 
       const jobsRes = await apiFetch<{ jobs: Array<{ id: string; repoId: string; status: string }> }>('/api/jobs?limit=20');
       const latestCompleted = jobsRes.jobs.find((j) => j.repoId === repo.id && j.status === 'completed');
       if (!latestCompleted) {
-        statusBar.text = '$(shield) CodePulse (Ready)';
+        statusBar.text = `$(shield) CodePulse${lspClient ? ' LSP' : ''} (Ready)`;
         return;
       }
 
-      const detail = await apiFetch<{ job: { resultJson?: { findings: RemoteFinding[]; merge_gate?: { blockers_count: number; high_count: number } } } }>(
-        `/api/jobs/${encodeURIComponent(latestCompleted.id)}`
+      const detail = await apiFetch<{
+        job: { resultJson?: { findings: RemoteFinding[]; merge_gate?: { blockers_count: number; high_count: number } } };
+      }>(`/api/jobs/${encodeURIComponent(latestCompleted.id)}`);
+      const findings = (detail.job.resultJson?.findings ?? []).filter(
+        (f) => f.status !== 'dismissed' && f.status !== 'verified_fixed'
       );
-      const findings = (detail.job.resultJson?.findings ?? []).filter((f) => f.status !== 'dismissed' && f.status !== 'verified_fixed');
 
       diagnostics.clear();
       const byFile = new Map<string, vscode.Diagnostic[]>();
@@ -99,9 +192,9 @@ export function activate(context: vscode.ExtensionContext): void {
       for (const [filePath, list] of byFile.entries()) {
         diagnostics.set(vscode.Uri.file(filePath), list);
       }
-      statusBar.text = `$(shield) CodePulse: ${findings.length} open`;
+      statusBar.text = `$(shield) CodePulse${lspClient ? ' LSP' : ''}: ${findings.length} open`;
     } catch {
-      statusBar.text = '$(shield) CodePulse (Offline)';
+      statusBar.text = lspClient ? '$(shield) CodePulse LSP (Cockpit Offline)' : '$(shield) CodePulse (Offline)';
     }
   }
 
@@ -110,6 +203,23 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('codepulse.openCockpit', () => {
       const { serverUrl } = getConfig();
       void vscode.env.openExternal(vscode.Uri.parse(serverUrl));
+    }),
+    vscode.commands.registerCommand('codepulse.reviewUncommittedChanges', async () => {
+      if (lspClient) {
+        try {
+          const result = (await lspClient.sendRequest('workspace/executeCommand', {
+            command: 'codepulse.reviewUncommittedChanges',
+            arguments: []
+          })) as { findingsCount?: number; passed?: boolean; summary?: string };
+          void vscode.window.showInformationMessage(
+            `CodePulse Uncommitted Review: ${result?.findingsCount ?? 0} issue(s) (${result?.passed ? 'PASSED' : 'BLOCKED'}).`
+          );
+          return;
+        } catch {
+          // Fall back to Cockpit HTTP API below
+        }
+      }
+      await vscode.commands.executeCommand('codepulse.scanWorkspace');
     }),
     vscode.commands.registerCommand('codepulse.scanWorkspace', async () => {
       const folder = vscode.workspace.workspaceFolders?.[0];
@@ -238,4 +348,9 @@ export function activate(context: vscode.ExtensionContext): void {
   void refreshDiagnostics();
 }
 
-export function deactivate(): void {}
+export async function deactivate(): Promise<void> {
+  if (lspClient) {
+    await lspClient.stop().catch(() => undefined);
+    lspClient = undefined;
+  }
+}

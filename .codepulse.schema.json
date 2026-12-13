@@ -1,0 +1,160 @@
+{
+  "title": "CodePulse Repository Configuration (.codepulse.yml)",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "privacy_firewall": {
+      "default": true,
+      "description": "Scrub detected secrets/PII locally before external AI prompts.",
+      "type": "boolean"
+    },
+    "attribution": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "show_token_savings": {
+          "default": true,
+          "type": "boolean"
+        },
+        "repo_url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "enabled",
+        "show_token_savings"
+      ],
+      "additionalProperties": false
+    },
+    "architecture": {
+      "type": "object",
+      "properties": {
+        "forbidCircular": {
+          "type": "boolean"
+        },
+        "forbid_circular": {
+          "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "forbidden",
+                  "orphan",
+                  "reachable",
+                  "moreUnstable",
+                  "viaOnly",
+                  "circular"
+                ]
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              },
+              "via": {
+                "type": "string"
+              },
+              "viaNot": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "pr_review": {
+      "type": "object",
+      "properties": {
+        "inlineLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "inline_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "maxInlineComments": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "incremental": {
+          "type": "boolean"
+        },
+        "review_noise": {
+          "type": "string",
+          "enum": [
+            "quiet",
+            "standard"
+          ]
+        },
+        "reviewNoise": {
+          "type": "string",
+          "enum": [
+            "quiet",
+            "standard"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "prReview": {
+      "type": "object",
+      "properties": {
+        "inlineLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "incremental": {
+          "type": "boolean"
+        },
+        "reviewNoise": {
+          "type": "string",
+          "enum": [
+            "quiet",
+            "standard"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "riskFormula": {
+      "type": "string"
+    },
+    "risk_formula": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "privacy_firewall"
+  ],
+  "additionalProperties": false,
+  "description": "Repository configuration schema for `.codepulse.yml`."
+}

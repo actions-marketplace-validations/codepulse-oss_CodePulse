@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { CodePulseDatabase } from '@codepulse-oss/core';
 import { JobQueueManager } from '../queue.js';
-import { createCodePulseMcpServer } from '../server.js';
+import { CODEPULSE_MCP_TOOL_COUNT, createCodePulseMcpServer } from '../server.js';
 
 test('MCP Server exposes all 17 tools, 3 resources & 3 prompts and executes PageRank, hotspots, cycles, layers & SBOM', async () => {
   const tmpRepo = await fs.mkdtemp(path.join(os.tmpdir(), 'cp-mcp-v31-'));
@@ -46,7 +46,8 @@ test('MCP Server exposes all 17 tools, 3 resources & 3 prompts and executes Page
     await client.connect(clientTransport);
 
     const toolsList = await client.listTools();
-    assert.equal(toolsList.tools.length, 52);
+    assert.equal(toolsList.tools.length, CODEPULSE_MCP_TOOL_COUNT);
+    assert.equal(CODEPULSE_MCP_TOOL_COUNT, 57);
     assert.ok(toolsList.tools.some((t) => t.name === 'find_hotspots'));
     assert.ok(toolsList.tools.some((t) => t.name === 'verify_runtime_and_tests'));
     assert.ok(toolsList.tools.some((t) => t.name === 'compare_models_scan'));

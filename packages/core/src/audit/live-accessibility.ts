@@ -10,6 +10,8 @@ import {
   type ReviewFinding
 } from '../types/review.js';
 import { isUnsafeHrefScheme, maskSecrets, stripHtmlTagsLinear } from '../utils/platform.js';
+import { auditInlineCssSafely } from './live-a11y-helpers.js';
+import { extractHtmlAstSignals } from './seo/html-ast-parse5.js';
 import { auditLiveDomainIntel, type LiveDomainIntelResult } from './web-intel.js';
 import { runPassiveDastAndClientLibAudit, type PassiveDastResult } from './passive-dast.js';
 import {
@@ -306,81 +308,31 @@ function stripHtmlToPlainText(html: string): string {
 }
 
 function parseRawHtmlFallback(rawHtml: string, pageUrl: string) {
-  const title = (/<title[^>]*>([\s\S]*?)<\/title>/i.exec(rawHtml)?.[1] || '').replace(/\s+/g, ' ').trim();
-  const getMeta = (attr: 'name' | 'property', val: string): string => {
-    const re = new RegExp(`<meta[^>]+${attr}=["']${val}["'][^>]*content=["']([^"']*)["']`, 'i');
-    const reRev = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*${attr}=["']${val}["']`, 'i');
-    return (re.exec(rawHtml)?.[1] || reRev.exec(rawHtml)?.[1] || '').trim();
-  };
-  const metaDesc = getMeta('name', 'description');
-  const canonical =
-    (/<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']*)["']/i.exec(rawHtml)?.[1] || '').trim();
-  const lang = (/<html[^>]+lang=["']([^"']+)["']/i.exec(rawHtml)?.[1] || '').trim();
-  const h1Count = (rawHtml.match(/<h1\b/gi) || []).length;
-  const headingTree = Array.from(rawHtml.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi))
-    .slice(0, 20)
-    .map((m) => ({
-      level: Number(m[1] || 1),
-      text: stripHtmlToPlainText(m[2] || '').slice(0, 80)
-    }));
-  const hreflangs = Array.from(
-    rawHtml.matchAll(/<link[^>]+rel=["']alternate["'][^>]*hreflang=["']([^"']+)["'][^>]*href=["']([^"']+)["']/gi)
-  ).map((m) => ({ lang: m[1] || '', href: m[2] || '' }));
-
-  const ldScripts = Array.from(
-    rawHtml.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)
-  );
-  const jsonLdTypes: string[] = [];
-  for (const s of ldScripts) {
-    try {
-      const parsed = JSON.parse((s[1] || '').trim()) as { '@type'?: string; '@graph'?: Array<{ '@type'?: string }> };
-      if (parsed['@type']) jsonLdTypes.push(parsed['@type']);
-      if (Array.isArray(parsed['@graph'])) {
-        for (const item of parsed['@graph']) {
-          if (item['@type']) jsonLdTypes.push(item['@type']);
-        }
-      }
-    } catch {
-      // ignore invalid ld+json
-    }
-  }
-  const internalLinks = Array.from(rawHtml.matchAll(/<a[^>]+href=["']([^"'#]+)["']/gi))
-    .map((m) => m[1] || '')
-    .filter((h) => Boolean(h) && !h.startsWith('mailto:') && !isUnsafeHrefScheme(h))
-    .slice(0, 40);
-  const imgsWithoutAlt = Array.from(rawHtml.matchAll(/<img\b([^>]*)>/gi)).filter(
-    (m) => !/\balt\s*=/i.test(m[1] || '') && !/aria-hidden=["']true["']/i.test(m[1] || '')
-  ).length;
-  const unnamedButtons = Array.from(rawHtml.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)).filter((m) => {
-    const attrs = m[1] || '';
-    const inner = stripHtmlToPlainText(m[2] || '');
-    const hasAria = /\b(?:aria-label|title)\s*=\s*["'][^"']+["']/i.test(attrs);
-    return !inner && !hasAria;
-  }).length;
-  const bodyTextLen = stripHtmlToPlainText(rawHtml).length;
+  const ast = extractHtmlAstSignals(rawHtml, pageUrl);
+  void auditInlineCssSafely(ast.inlineStyleBlocks, pageUrl);
   return {
-    title,
-    metaDesc,
-    canonical,
-    lang,
-    h1Count,
-    headingTree,
-    hreflangs,
-    jsonLdCount: ldScripts.length,
-    jsonLdTypes,
-    bodyTextLen,
-    domNodeCount: (rawHtml.match(/<[a-zA-Z][a-zA-Z0-9-]*/g) || []).length,
-    imgsWithoutAlt,
-    unnamedButtons,
-    unlabeledInputs: 0,
-    hasMainLandmark: /<main\b|role=["']main["']/i.test(rawHtml),
+    title: ast.title,
+    metaDesc: ast.metaDesc,
+    canonical: ast.canonical,
+    lang: ast.lang,
+    h1Count: ast.h1Count,
+    headingTree: ast.headingTree,
+    hreflangs: ast.hreflangs,
+    jsonLdCount: ast.jsonLdCount,
+    jsonLdTypes: ast.jsonLdTypes,
+    bodyTextLen: ast.bodyTextLen,
+    domNodeCount: ast.domNodeCount,
+    imgsWithoutAlt: ast.imgsWithoutAlt,
+    unnamedButtons: ast.unnamedButtons,
+    unlabeledInputs: ast.unlabeledInputs,
+    hasMainLandmark: ast.hasMainLandmark,
     socialCard: {
-      ogTitle: getMeta('property', 'og:title') || title,
-      ogDescription: getMeta('property', 'og:description') || metaDesc,
-      ogImage: getMeta('property', 'og:image'),
-      twitterCard: getMeta('name', 'twitter:card')
+      ogTitle: ast.ogTitle || ast.title,
+      ogDescription: ast.ogDescription || ast.metaDesc,
+      ogImage: ast.ogImage,
+      twitterCard: ast.twitterCard
     },
-    internalLinks,
+    internalLinks: ast.internalLinks,
     url: pageUrl
   };
 }

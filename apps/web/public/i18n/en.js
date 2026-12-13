@@ -289,7 +289,7 @@
   "optModeTestSuite": "Test Suite & Risk Audit",
   "lblAuditDepth": "Audit Depth",
   "optDepthStandard": "Standard",
-  "optDepthFortress": "Exhaustive Fortress (Deep Multi-Pass)",
+  "optDepthFortress": "Deep Multi-Pass Audit",
   "lblPassiveDast": "Passive DAST & Client JS Libs",
   "btnSelectiveRetest": "Selective Retest (Diff-Aware)",
   "btnVerifyRuntime": "Verify Runtime Loop",

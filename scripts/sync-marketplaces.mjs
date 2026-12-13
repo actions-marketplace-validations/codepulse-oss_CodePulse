@@ -22,6 +22,8 @@ const WORKSPACE_PACKAGE_FILES = [
   'apps/web/package.json',
   'apps/desktop/package.json',
   'extensions/vscode-codepulse/package.json',
+  'infra/telemetry-worker/package.json',
+  'infra/github-bot-broker/package.json',
 ];
 
 const MANIFEST_FILES = [

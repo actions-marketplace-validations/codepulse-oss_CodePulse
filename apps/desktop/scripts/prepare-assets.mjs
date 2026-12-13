@@ -8,6 +8,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(desktopRoot, '../..');
 
+const SHARED_ALIAS = {
+  'jsonc-parser': path.join(repoRoot, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js')
+};
+
 const SHARED_EXTERNAL = [
   'electron',
   'node:sqlite',
@@ -25,6 +29,7 @@ const SHARED_EXTERNAL = [
   'sqlite-vec-*',
   'tinypool',
   'z3-solver',
+  '@electric-sql/pglite',
   'prettier',
   '@parcel/watcher',
   '@parcel/watcher-*',
@@ -36,7 +41,15 @@ const SHARED_EXTERNAL = [
   '@axe-core/playwright',
   'axe-core',
   'sharp',
-  'promptfoo'
+  'promptfoo',
+  'xmlbuilder2',
+  'libxmljs2',
+  'ajv-formats-draft2019',
+  '@commitlint/core',
+  '@commitlint/*',
+  'conventional-commits-filter',
+  'shiki',
+  '@shikijs/*'
 ];
 
 const STAGE_RUNTIME_PACKAGES = [
@@ -45,12 +58,14 @@ const STAGE_RUNTIME_PACKAGES = [
   'tinypool',
   'sqlite-vec',
   'z3-solver',
+  '@electric-sql/pglite',
   'prettier',
   '@parcel/watcher',
   '@resvg/resvg-js',
   '@ast-grep/napi',
   'oxlint',
-  '@huggingface/transformers'
+  '@huggingface/transformers',
+  '@commitlint/core'
 ];
 
 function isMatchingNativeOptionalDep(dep) {
@@ -359,6 +374,7 @@ async function main() {
     target: 'node22',
     format: 'cjs',
     external: SHARED_EXTERNAL,
+    alias: SHARED_ALIAS,
     define: {
       'import.meta.url': 'importMetaUrl',
       '__CODEPULSE_TELEMETRY_ENDPOINT__': JSON.stringify(process.env.CODEPULSE_TELEMETRY_ENDPOINT || ''),
@@ -387,6 +403,7 @@ async function main() {
     target: 'node22',
     format: 'cjs',
     external: SHARED_EXTERNAL,
+    alias: SHARED_ALIAS,
     define: {
       'import.meta.url': 'importMetaUrl',
       '__CODEPULSE_TELEMETRY_ENDPOINT__': JSON.stringify(process.env.CODEPULSE_TELEMETRY_ENDPOINT || ''),
@@ -405,6 +422,7 @@ async function main() {
     target: 'node22',
     format: 'cjs',
     external: SHARED_EXTERNAL,
+    alias: SHARED_ALIAS,
     define: {
       'import.meta.url': 'importMetaUrl',
       '__CODEPULSE_TELEMETRY_ENDPOINT__': JSON.stringify(process.env.CODEPULSE_TELEMETRY_ENDPOINT || ''),
@@ -423,6 +441,7 @@ async function main() {
     target: 'node22',
     format: 'cjs',
     external: SHARED_EXTERNAL,
+    alias: SHARED_ALIAS,
     define: {
       'import.meta.url': 'importMetaUrl'
     },
@@ -456,6 +475,7 @@ async function main() {
     target: 'node22',
     format: 'cjs',
     external: SHARED_EXTERNAL,
+    alias: SHARED_ALIAS,
     define: {
       'import.meta.url': 'importMetaUrl',
       '__CODEPULSE_TELEMETRY_ENDPOINT__': JSON.stringify(process.env.CODEPULSE_TELEMETRY_ENDPOINT || ''),

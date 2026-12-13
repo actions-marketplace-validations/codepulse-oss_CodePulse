@@ -1,6 +1,11 @@
 import { api, showToast, withButtonLoading } from './api';
 import { setCustomShortcuts } from './keyboard';
-import { applyGeneratedOklchTheme, clearSavedOklchTheme, generateAccessibleThemeFromSeed } from './theme-oklch';
+import {
+  applyGeneratedOklchTheme,
+  clearSavedOklchTheme,
+  generateAccessibleThemeFromSeed,
+  getSavedOklchTheme
+} from './theme-oklch';
 import { initSortableFallbackList, toggleAmbientParticlesUi } from './ux-enhancements';
 import {
   SOUND_FX_PRESETS,
@@ -11,7 +16,7 @@ import {
   setSoundFxConfig,
   type SoundFxEvent
 } from './sound-fx';
-import { THEMES_CATALOG, escapeHtml, getI18nBundle, state, t } from './types';
+import { THEMES_CATALOG, escapeHtml, getI18nBundle, isLightThemeId, state, t } from './types';
 
 let themeFilterMode: 'all' | 'dark' | 'light' = 'all';
 
@@ -201,25 +206,54 @@ export function renderThemeSwatchGrid(): void {
     btn.appendChild(lbl);
     wrap.appendChild(btn);
   }
+  const savedOklch = getSavedOklchTheme();
+  let customMode: 'dark' | 'light' =
+    savedOklch?.mode ?? (isLightThemeId(state.theme) || isLightThemeId(document.documentElement.getAttribute('data-theme') || '') ? 'light' : 'dark');
+
   const customRow = document.createElement('div');
   customRow.className = 'row-gap';
   customRow.style.cssText = 'grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); flex-wrap: wrap;';
   const colorInp = document.createElement('input');
   colorInp.type = 'color';
-  colorInp.value = '#3b82f6';
+  colorInp.id = 'oklchSeedPicker';
+  colorInp.value = savedOklch?.seed || '#3b82f6';
   colorInp.title = 'Seed color for OKLCH WCAG AA Theme Generator';
-  const genBtn = document.createElement('button');
-  genBtn.type = 'button';
-  genBtn.className = 'btn btn-xs btn-secondary';
-  genBtn.textContent = '1-Click OKLCH WCAG AA Theme';
-  genBtn.onclick = () => {
-    const mode = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-    const generated = generateAccessibleThemeFromSeed(colorInp.value, mode);
+
+  const modeBtn = document.createElement('button');
+  modeBtn.type = 'button';
+  modeBtn.id = 'oklchModeToggleBtn';
+  modeBtn.className = 'btn btn-xs btn-secondary';
+  modeBtn.textContent = customMode === 'light' ? 'Light Mode' : 'Dark Mode';
+  modeBtn.title = 'Toggle Dark/Light polarity for OKLCH generated theme';
+
+  const contrastBadge = document.createElement('span');
+  contrastBadge.id = 'oklchContrastBadge';
+  contrastBadge.className = 'pill pill-muted mono';
+  contrastBadge.textContent = savedOklch ? `AA ${savedOklch.contrastRatio}:1` : 'Custom Palette';
+
+  const applyCustomFromSeed = () => {
+    const generated = generateAccessibleThemeFromSeed(colorInp.value, customMode);
     applyGeneratedOklchTheme(generated, true);
+    contrastBadge.textContent = `AA ${generated.contrastRatio}:1${generated.isAchromatic ? ' · Mono' : ''}`;
     showToast('ok', `Applied WCAG AA OKLCH theme (contrast ${generated.contrastRatio}:1).`);
   };
+
+  modeBtn.onclick = () => {
+    customMode = customMode === 'dark' ? 'light' : 'dark';
+    modeBtn.textContent = customMode === 'light' ? 'Light Mode' : 'Dark Mode';
+    applyCustomFromSeed();
+  };
+
+  const genBtn = document.createElement('button');
+  genBtn.type = 'button';
+  genBtn.id = 'applyOklchThemeBtn';
+  genBtn.className = 'btn btn-xs btn-secondary';
+  genBtn.textContent = '1-Click OKLCH WCAG AA Theme';
+  genBtn.onclick = applyCustomFromSeed;
+
   const resetOklchBtn = document.createElement('button');
   resetOklchBtn.type = 'button';
+  resetOklchBtn.id = 'resetOklchThemeBtn';
   resetOklchBtn.className = 'btn btn-xs btn-ghost';
   resetOklchBtn.textContent = 'Reset Custom';
   resetOklchBtn.onclick = () => {
@@ -230,12 +264,13 @@ export function renderThemeSwatchGrid(): void {
   particleChkLabel.className = 'toggle-pill';
   const particleChk = document.createElement('input');
   particleChk.type = 'checkbox';
+  particleChk.id = 'ambientParticlesToggle';
   particleChk.checked = localStorage.getItem('codepulse_particles_enabled') === '1';
-  particleChk.onchange = () => void toggleAmbientParticlesUi(particleChk.checked);
+  particleChk.onchange = () => void toggleAmbientParticlesUi(particleChk.checked, state.theme);
   const pTxt = document.createElement('span');
   pTxt.textContent = 'Ambient Particles';
   particleChkLabel.append(particleChk, pTxt);
-  customRow.append(colorInp, genBtn, resetOklchBtn, particleChkLabel);
+  customRow.append(colorInp, modeBtn, genBtn, contrastBadge, resetOklchBtn, particleChkLabel);
   wrap.appendChild(customRow);
 }
 
@@ -249,9 +284,13 @@ export function applyTheme(theme: string): void {
   if (sel) sel.value = valid;
   renderThemeSwatchGrid();
   syncViewMenuState();
+  if (localStorage.getItem('codepulse_particles_enabled') === '1') {
+    void toggleAmbientParticlesUi(true, valid);
+  }
 }
 
 export async function setTheme(nextTheme: string, persist = true): Promise<void> {
+  clearSavedOklchTheme();
   applyTheme(nextTheme);
   if (persist) {
     const desk = (globalThis as unknown as { codepulseDesktop?: { setDesktopPrefs?: (p: Record<string, unknown>) => Promise<unknown> } }).codepulseDesktop;
@@ -833,7 +872,7 @@ export function renderAiProfileSelectors(): void {
   if (verifierSel) {
     const prevVer = verifierSel.value;
     verifierSel.innerHTML =
-      '<option value="">Same as Agent-1 / Routing</option>' +
+      '<option value="">Same as Primary / Routing</option>' +
       state.aiProfiles
         .map(
           (p) =>
@@ -1422,6 +1461,53 @@ export async function restoreWorkspaceBackupUi(inputEl?: HTMLInputElement | null
   } finally {
     el.value = '';
   }
+}
+
+export async function importAirGapBundleUi(inputEl?: HTMLInputElement | null): Promise<void> {
+  const el = inputEl || (document.getElementById('importAirGapFileInput') as HTMLInputElement | null);
+  if (!el) return;
+  if (!el.files || el.files.length === 0) {
+    el.onchange = () => { void importAirGapBundleUi(el); };
+    el.click();
+    return;
+  }
+  const file = el.files[0];
+  if (!file) return;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.byteLength; i++) bin += String.fromCharCode(bytes[i]!);
+    const zipBase64 = btoa(bin);
+    const res = await api<{ ok?: boolean; extractedFilesCount?: number; error?: string }>('/api/airgap/import', {
+      method: 'POST',
+      body: JSON.stringify({ zipBase64 })
+    });
+    if (res.error) { showToast('err', res.error); return; }
+    showToast('ok', `Imported ${res.extractedFilesCount ?? 0} Air-Gap file(s) into user cache.`);
+  } catch (err) {
+    showToast('err', `Air-Gap bundle import failed: ${(err as Error).message}`);
+  } finally {
+    el.value = '';
+  }
+}
+
+export async function prewarmEmbeddingsModelUi(btnEl?: HTMLElement | null): Promise<void> {
+  await withButtonLoading(btnEl, async () => {
+    const res = await api<{ ok?: boolean; result?: { status?: string; error?: string }; error?: string }>('/api/models/prewarm', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    if (res.error) { showToast('err', res.error); return; }
+    if (res.result?.status === 'skipped_offline') {
+      showToast('info', res.result.error || 'Skipped Pre-Warmer: Air-Gap / Offline mode active.');
+      return;
+    }
+    if (res.ok) {
+      showToast('ok', 'Local semantic search model cached in user directory.');
+    } else {
+      showToast('err', res.result?.error || 'Could not cache model.');
+    }
+  });
 }
 
 export async function loadCreditsRegistryUi(): Promise<void> {

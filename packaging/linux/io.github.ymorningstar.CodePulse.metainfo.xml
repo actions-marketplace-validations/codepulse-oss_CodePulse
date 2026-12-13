@@ -20,7 +20,7 @@
     <category>IDE</category>
   </categories>
   <releases>
-    <release version="3.3.2" date="2026-12-06">
+    <release version="3.4.0" date="2026-12-06">
       <description>
         <p>Universal Git Forges (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea/Forgejo), Smart Hybrid AI Stage Routing, Web Audio Sound FX Studio, Spotlight Tour, and Zero-Dead-Controls audit.</p>
       </description>

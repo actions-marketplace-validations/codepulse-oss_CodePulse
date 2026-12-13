@@ -2,7 +2,7 @@
   "name": "codepulse-companion",
   "displayName": "CodePulse — AI Code Review, AST & SAST",
   "description": "Zero-leakage local AI code review, AST blast radius, diff coverage, inline findings diagnostics, unit test generation, and 1-click worktree autofix powered by local CodePulse Cockpit.",
-  "version": "3.3.2",
+  "version": "3.4.0",
   "publisher": "codepulse-oss",
   "license": "AGPL-3.0-only",
   "icon": "icon.png",
@@ -74,6 +74,10 @@
       {
         "command": "codepulse.openTerminal",
         "title": "CodePulse: Open Cockpit CLI Terminal"
+      },
+      {
+        "command": "codepulse.reviewUncommittedChanges",
+        "title": "CodePulse: Review Uncommitted Changes (LSP / Local)"
       }
     ],
     "configuration": {
@@ -88,6 +92,16 @@
           "type": "string",
           "default": "",
           "description": "Optional CODEPULSE_AUTH_TOKEN when connecting to remote/Docker instances."
+        },
+        "codepulse.cliPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to CodePulse CLI entry script (for `codepulse lsp --stdio`). Defaults to PATH `codepulse`."
+        },
+        "codepulse.enableLsp": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable live CodePulse Language Server diagnostics, Quick Fixes, and CodeLens."
         }
       }
     }
@@ -100,5 +114,8 @@
     "@types/node": "^22.13.10",
     "@types/vscode": "^1.85.0",
     "typescript": "^5.8.2"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
   }
 }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { mapSeverityToTier, type AstNodeRecord, type ReviewFinding } from '../types/review.js';
 import { resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
+import { runPolicyVsCodeOracle } from './policy-code-oracle.js';
 
 interface SqlColumnInfo {
   table: string;
@@ -269,6 +270,18 @@ export async function runCrossLayerDriftRadar(
           status: 'open'
         });
       }
+    }
+  }
+
+  // 4. Policy-vs-Code & Numerical Pricing/Tier Contradiction Oracle (`B4`)
+  for (const scope of scopes) {
+    const scopeFiles = Array.from(new Set(scope.nodes.map((n) => n.file)));
+    if (scopeFiles.length > 0) {
+      const oracleHits = await runPolicyVsCodeOracle({
+        repoPath: scope.safeRoot,
+        files: scopeFiles
+      }).catch(() => []);
+      findings.push(...oracleHits);
     }
   }
 

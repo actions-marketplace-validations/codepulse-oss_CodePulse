@@ -289,7 +289,7 @@
   "optModeTestSuite": "Suite de Tests & Risques",
   "lblAuditDepth": "Profondeur d’Audit",
   "optDepthStandard": "Standard",
-  "optDepthFortress": "Forteresse Exhaustive (Multi-Passes)",
+  "optDepthFortress": "Audit Approfondi (Multi-Passes)",
   "lblPassiveDast": "DAST Passif & Libs JS Client",
   "btnSelectiveRetest": "Re-test Sélectif (Diff)",
   "btnVerifyRuntime": "Vérifier Boucle Runtime",

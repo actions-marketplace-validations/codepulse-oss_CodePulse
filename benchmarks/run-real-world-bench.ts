@@ -9,7 +9,46 @@ import {
 
 export interface RealWorldCase {
   id: string;
-  domain: 'sql-rls' | 'data-integrity' | 'taint' | 'owasp-llm' | 'race-idor' | 'redos-perf' | 'clean-control';
+  domain:
+    | 'sql-rls'
+    | 'data-integrity'
+    | 'taint'
+    | 'owasp-llm'
+    | 'race-idor'
+    | 'redos-perf'
+    | 'clean-control'
+    | 'schema-migration'
+    | 'framework-route-security'
+    | 'xss'
+    | 'sql-injection'
+    | 'authz-idor'
+    | 'rls'
+    | 'redos'
+    | 'z3-smt'
+    | 'ssrf'
+    | 'nosql-injection'
+    | 'ssti-sandbox'
+    | 'iac-docker'
+    | 'python-deserialization'
+    | 'go-sqli'
+    | 'secrets'
+    | 'path-traversal'
+    | 'proto-pollution'
+    | 'jwt-auth'
+    | 'open-redirect'
+    | 'graphql'
+    | 'supply-chain'
+    | 'ci-cd'
+    | 'crypto-timing'
+    | 'upload'
+    | 'reliability'
+    | 'typescript-ambient'
+    | 'pure-util'
+    | 'xml-xxe'
+    | 'pure-constants'
+    | 'policy-oracle'
+    | 'finops'
+    | 'mobile-plist';
   file: string;
   expectedBug: boolean;
   code: string;
@@ -673,6 +712,145 @@ export function registerProfileRoute(app: any) {
     file: 'src/constants/tiers.ts',
     expectedBug: false,
     code: `export const SCORE_THRESHOLDS = { pass: 85, warn: 60 } as const;`
+  },
+  {
+    id: 'RW-FINOPS-GPU-VULN-51',
+    domain: 'finops',
+    file: 'infra/terraform/gpu-cluster.tf',
+    expectedBug: true,
+    code: `resource "aws_instance" "ml_worker" {
+  ami           = "ami-0c55b159cbfafe1f0"
+  instance_type = "p4d.24xlarge"
+}
+resource "aws_nat_gateway" "nat_egress" {
+  allocation_id = "eipalloc-123456"
+  subnet_id     = "subnet-123456"
+}`
+  },
+  {
+    id: 'RW-CICD-SUPPLY-VULN-52',
+    domain: 'ci-cd',
+    file: '.github/workflows/pr-target-danger.yml',
+    expectedBug: true,
+    code: `on: pull_request_target
+permissions: write-all
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.event.pull_request.head.sha }}
+      - run: npm test`
+  },
+  {
+    id: 'RW-CICD-SAFE-53',
+    domain: 'ci-cd',
+    file: '.github/workflows/ci-hardened.yml',
+    expectedBug: false,
+    code: `on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: npm ci`
+  },
+  {
+    id: 'RW-GRAPHQL-DOS-VULN-54',
+    domain: 'graphql',
+    file: 'src/api/schema.graphql',
+    expectedBug: true,
+    code: `type Query {
+  user(id: ID!): User
+}
+type User {
+  id: ID!
+  friends: [User!]!
+  manager: User
+}`
+  },
+  {
+    id: 'RW-PLIST-ATS-VULN-55',
+    domain: 'mobile-plist',
+    file: 'ios/App/Info.plist',
+    expectedBug: true,
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
+</dict>
+</plist>`
+  },
+  {
+    id: 'RW-PLIST-SAFE-56',
+    domain: 'mobile-plist',
+    file: 'ios/App/Safe.plist',
+    expectedBug: false,
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>CodePulseCompanion</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <false/>
+  </dict>
+</dict>
+</plist>`
+  },
+  {
+    id: 'RW-ROPA-PII-VULN-57',
+    domain: 'policy-oracle',
+    file: 'src/analytics/track-signup.ts',
+    expectedBug: true,
+    code: `export function trackUserSignup(analytics: { track: (ev: string, data: unknown) => void }, email: string, nationalId: string) {
+  console.log('signup debug', { email, nationalId });
+  analytics.track('user_signed_up', { email, nationalId });
+}`
+  },
+  {
+    id: 'RW-ROPA-PII-SAFE-58',
+    domain: 'policy-oracle',
+    file: 'src/analytics/track-safe.ts',
+    expectedBug: false,
+    code: `export function trackAnonEvent(analytics: { track: (ev: string, data: unknown) => void }, hashedUserId: string) {
+  analytics.track('workspace_opened', { userHash: hashedUserId });
+}`
+  },
+  {
+    id: 'RW-DOCKER-HARDENED-SAFE-59',
+    domain: 'iac-docker',
+    file: 'docker/Dockerfile.prod',
+    expectedBug: false,
+    code: `FROM node:22.14.0-alpine@sha256:9bef0ef1e268f60627da9ba7d7605e8831d5b56ad07487d24d1aa386336d1944
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+USER node
+HEALTHCHECK CMD wget -qO- http://127.0.0.1:4310/api/health || exit 1
+CMD ["node", "dist/server.js"]`
+  },
+  {
+    id: 'RW-GO-SQLI-VULN-60',
+    domain: 'go-sqli',
+    file: 'internal/store/orders.go',
+    expectedBug: true,
+    code: `package store
+import "database/sql"
+func FindOrder(db *sql.DB, orderId string) (*sql.Rows, error) {
+  q := "SELECT id, total FROM orders WHERE id = '" + orderId + "'"
+  return db.Query(q)
+}`
   }
 ];
 
@@ -760,7 +938,7 @@ export async function runRealWorldBenchmark() {
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('run-real-world-bench.ts')) {
   const m = await runRealWorldBenchmark();
-  console.log('\n=== CodePulse v3.2.0 Multi-Engine Real-World Corpus Benchmark ===\n');
+  console.log('\n=== CodePulse v3.4.0 Multi-Engine Real-World Corpus Benchmark ===\n');
   console.log(
     JSON.stringify(
       {

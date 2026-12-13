@@ -18,7 +18,7 @@ const redosCache = new Map<string, RedosVerdict>();
  * Verify a regular expression mathematically using `recheck` strictly in pure-JS backend
  * (zero worker threads / zero Java binary spawned, safe inside tinypool workers).
  */
-export async function verifyRegexRedos(source: string, flags = '', timeoutMs = 450): Promise<RedosVerdict> {
+export async function verifyRegexRedos(source: string, flags = '', timeoutMs = 1500): Promise<RedosVerdict> {
   const key = `${flags}::${source}`;
   if (redosCache.has(key)) return redosCache.get(key)!;
   if (!/[+*]|{\d+,/.test(source) || source.length > 400) {

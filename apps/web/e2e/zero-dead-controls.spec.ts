@@ -216,7 +216,7 @@ test('Zero-Dead-Controls E2E: Onboarding, 9-Step Spotlight Tour, Reading Comfort
   await expect(page.locator('#launchPostGh')).not.toBeChecked();
   await page.selectOption('#launchTarget', 'main_full');
   await page.selectOption('#launchDepth', 'exhaustive_fortress');
-  await expect(page.locator('#estimateSummary')).toContainText('Fortress');
+  await expect(page.locator('#estimateSummary')).toContainText('Deep Multi-Pass');
   await page.selectOption('#launchDepth', 'standard');
 
   // Switching to a remote GitHub repo restores PR actions (#btnRefreshPrs/#btnPollGithub), shows #autoReviewPrToggleBtn ON by default, clicking toggles OFF -> ON persistently without withButtonLoading overwrite, & #launchPostGh defaults ON
@@ -503,18 +503,54 @@ test('Zero-Dead-Controls E2E: Onboarding, 9-Step Spotlight Tour, Reading Comfort
   await expect(page.locator('#graphDeltaFilterBtn')).toBeVisible();
   await page.click('#graphDeltaFilterBtn');
 
-  // Rules tab -> Repo Constitution sync
+  // Rules tab -> Repo Constitution sync & Cronstrue schedule preview
   await page.click('button[data-tab="rules"]');
   await expect(page.locator('#syncConstitutionBtn')).toBeVisible();
   await page.click('#syncConstitutionBtn');
   await expect(page.locator('#constitutionRulesBox')).toBeVisible();
+  await page.fill('#scheduleCronInput', '0 9 * * 1-5');
+  await expect(page.locator('#scheduleCronPreview')).toContainText('09:00');
 
-  // Bridge tab -> 52 MCP tools badge, Pre-Edit Guardrail hooks & Project Brain
+  // Bridge tab -> 57 MCP tools badge, Pre-Edit Guardrail hooks & Project Brain
   await page.click('button[data-tab="bridge"]');
-  await expect(page.locator('#mcpToolsBadge')).toContainText('52 MCP Tools');
+  await expect(page.locator('#mcpToolsBadge')).toContainText('57 MCP Tools');
   await expect(page.locator('#togglePreEditHooksBtn')).toBeVisible();
   await expect(page.locator('#brainAdrTitleInput')).toBeVisible();
   await expect(page.locator('#projectBrainBox')).toBeVisible();
+
+  // Pull Requests & Triage tab -> PR Inbox, Slash Commands & Rule Feedback stats
+  await page.click('button[data-tab="pullRequests"]');
+  await expect(page.locator('#prTriageWorkspaceRoot')).toContainText('PR Triage Inbox');
+  await expect(page.locator('#prTriageWorkspaceRoot')).toContainText('Rule Feedback');
+
+  // Security & Policy tab -> Incident Correlator drawer & Oracle/RoPA/Migration panels
+  await page.click('button[data-tab="securityPolicy"]');
+  await expect(page.locator('#secOracleOutput')).toBeVisible();
+  await page.click('#secIncidentCorrelatorDrawer summary');
+  await page.fill('#secIncidentTraceInput', 'Error: SQL failure at src/app.ts:1:15');
+  await page.click('#secCorrelateIncidentBtn');
+  await expect(page.locator('#secIncidentOutput')).toContainText('Root-Cause Suspects');
+
+  // Findings List <-> @tanstack/table-core Table toggle + sorting/filtering
+  await page.click('button[data-tab="findings"]');
+  await page.click('#findingsViewTableBtn');
+  await expect(page.locator('#findingsTableView .cp-data-table')).toBeVisible();
+  await page.click('#findingsTableView .th-sort-btn:has-text("Severity")');
+  await page.fill('#findingsTableFilterInput', 'CP-ZDC');
+  await expect(page.locator('#findingsTableView tbody tr')).toHaveCount(2);
+  await page.fill('#findingsTableFilterInput', '');
+  await page.click('#findingsViewListBtn');
+  await expect(page.locator('#findingsList')).toBeVisible();
+
+  // Settings -> Team & License pane + Advanced Flight Recorder drawer
+  await page.click('#settingsBtn');
+  await page.click('button[data-spane="team"]');
+  await expect(page.locator('#teamLicenseStatusBox')).toBeVisible();
+  await expect(page.locator('#teamOverrideAuditBox')).toBeVisible();
+  await page.click('button[data-spane="advanced"]');
+  await page.click('#diagnosticsFlightRecorderPanel summary');
+  await expect(page.locator('#flightLogList')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // Single-color update progress bar check (no gradient)
   const progressBgImg = await page.evaluate(() => {

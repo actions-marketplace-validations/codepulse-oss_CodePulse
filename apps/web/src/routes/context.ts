@@ -67,6 +67,7 @@ export interface DesktopBridge {
   getDesktopPrefs?: () => Promise<DesktopPreferences>;
   setDesktopPrefs?: (patch: Partial<DesktopPreferences>) => Promise<DesktopPreferences>;
   exportPdf?: (html: string, suggestedFilename: string) => Promise<{ saved: boolean; path?: string }>;
+  openLogsFolder?: () => Promise<boolean>;
 }
 
 export interface SecretVaultAdapter {

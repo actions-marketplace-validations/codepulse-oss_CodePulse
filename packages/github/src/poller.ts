@@ -1,7 +1,8 @@
 import { Webhooks } from '@octokit/webhooks';
 import type { Octokit } from '@octokit/rest';
-import type { CodePulseDatabase } from '@codepulse-oss/core';
+import type { CodePulseDatabase, PrRuleFeedbackSignal } from '@codepulse-oss/core';
 import { parsePrCommentCommand, type ParsedPrCommand } from './commands.js';
+import { parseFinishingTouchesSelections, type FinishingTouchAction } from './finishing-touches.js';
 import { getForgeProvider } from './providers/registry.js';
 import type {
   ForgeGateStatus,
@@ -12,23 +13,158 @@ import type {
 } from './providers/types.js';
 
 export interface PrEventTrigger {
-  type: 'pull_request' | 'pr_comment' | 'pr_review_comment';
+  type: 'pull_request' | 'pr_comment' | 'pr_review_comment' | 'pr_finishing_touches';
   provider?: GitForgeId;
   owner: string;
   repo: string;
   project?: string;
   prNumber: number;
   headSha: string;
+  previousHeadSha?: string;
+  isSynchronize?: boolean;
   baseRef: string;
   headRef: string;
   prTitle?: string;
   installationId?: number;
   command?: ParsedPrCommand;
+  finishingTouches?: FinishingTouchAction[];
   commentId?: number;
   commentAuthor?: string;
   commentAuthorAssociation?: string;
   commentFile?: string;
   commentLine?: number;
+}
+
+export function extractRuleIdFromCommentBody(body: string): string | null {
+  const ruleMatch = /Rule:\s*`([^`]+)`/i.exec(body);
+  if (ruleMatch?.[1]) return ruleMatch[1].trim();
+  const cpMatch = /\b(CP-[A-Z0-9-]+)\b/.exec(body);
+  if (cpMatch?.[1]) return cpMatch[1];
+  const findingIdMatch = /CodePulse Finding ID:\s*`([^`]+)`/i.exec(body);
+  return findingIdMatch?.[1] ? `finding:${findingIdMatch[1].trim()}` : null;
+}
+
+export function classifyFeedbackReplyText(body: string): PrRuleFeedbackSignal | null {
+  const trimmed = body.trim();
+  if (!trimmed) return null;
+  if (/\b(?:false[\s-]?positive|fp|not\s+an?\s+issue|not\s+a\s+bug)\b/i.test(trimmed)) {
+    return 'false_positive';
+  }
+  if (/\b(?:ignore(?:\s+this|\s+rule)?|suppress|mute|noisy|bad\s+finding)\b/i.test(trimmed)) {
+    return 'ignore';
+  }
+  if (/(?:👎|^\s*-1\s*$)/.test(trimmed)) {
+    return 'thumbs_down';
+  }
+  if (/(?:👍|^\s*\+1\s*$)/.test(trimmed)) {
+    return 'thumbs_up';
+  }
+  return null;
+}
+
+/**
+ * Poll GitHub comment reactions (`+1`/`-1`) and `"false positive"` / `"ignore"` replies
+ * on CodePulse PR comments and persist weighted rule suppression telemetry into `pr_rule_feedback`.
+ */
+export async function pollPrCommentFeedbackSignals(options: {
+  octokit: Octokit;
+  db: CodePulseDatabase;
+  repoId: string;
+  owner: string;
+  repo: string;
+  prNumber: number;
+}): Promise<number> {
+  const { octokit, db, repoId, owner, repo, prNumber } = options;
+  let recorded = 0;
+
+  const listReviewComments = (octokit.pulls as unknown as { listReviewComments?: typeof octokit.pulls.listReviewComments })
+    ?.listReviewComments;
+  if (typeof listReviewComments !== 'function') {
+    return 0;
+  }
+
+  try {
+    const revRes = await listReviewComments.call(octokit.pulls, {
+      owner,
+      repo,
+      pull_number: prNumber,
+      per_page: 50
+    });
+    const reviewComments = revRes.data ?? [];
+    const byId = new Map<number, { body: string; ruleId: string | null }>();
+
+    for (const c of reviewComments) {
+      const body = c.body ?? '';
+      if (body.includes('CodePulse Finding ID:') || body.includes('Rule:')) {
+        byId.set(c.id, { body, ruleId: extractRuleIdFromCommentBody(body) });
+      }
+    }
+
+    // Check explicit reactions (+1 / -1) on CodePulse inline comments when API supports it
+    const listReactions = (
+      octokit.reactions as unknown as { listForPullRequestReviewComment?: typeof octokit.reactions.listForPullRequestReviewComment }
+    )?.listForPullRequestReviewComment;
+    if (typeof listReactions === 'function') {
+      for (const [commentId, meta] of byId.entries()) {
+        if (!meta.ruleId) continue;
+        try {
+          const reactRes = await listReactions.call(octokit.reactions, {
+            owner,
+            repo,
+            comment_id: commentId,
+            per_page: 30
+          });
+          for (const reaction of reactRes.data ?? []) {
+            const signal: PrRuleFeedbackSignal | null =
+              reaction.content === '+1'
+                ? 'thumbs_up'
+                : reaction.content === '-1'
+                  ? 'thumbs_down'
+                  : null;
+            if (!signal) continue;
+            const dedupeKey = `gh:feedback_reaction:${repoId}:${reaction.id}`;
+            if (db.getSetting<boolean>(dedupeKey)) continue;
+            db.setSetting(dedupeKey, true);
+            db.recordPrRuleFeedback({
+              repoId,
+              ruleId: meta.ruleId,
+              signal,
+              actor: reaction.user?.login ?? null,
+              note: `reaction:${reaction.content} on comment ${commentId}`
+            });
+            recorded++;
+          }
+        } catch {
+          // Skip transient reaction read failure
+        }
+      }
+    }
+
+    // Check human replies ("false positive", "ignore", etc.) attached to CodePulse review threads
+    for (const c of reviewComments) {
+      const parentId = (c as { in_reply_to_id?: number }).in_reply_to_id;
+      if (!parentId) continue;
+      const parentMeta = byId.get(parentId);
+      if (!parentMeta?.ruleId) continue;
+      const signal = classifyFeedbackReplyText(c.body ?? '');
+      if (!signal) continue;
+      const dedupeKey = `gh:feedback_reply:${repoId}:${c.id}`;
+      if (db.getSetting<boolean>(dedupeKey)) continue;
+      db.setSetting(dedupeKey, true);
+      db.recordPrRuleFeedback({
+        repoId,
+        ruleId: parentMeta.ruleId,
+        signal,
+        actor: c.user?.login ?? null,
+        note: (c.body ?? '').slice(0, 180)
+      });
+      recorded++;
+    }
+  } catch {
+    // Non-fatal telemetry polling
+  }
+
+  return recorded;
 }
 
 export interface PollerStateStore {
@@ -136,6 +272,20 @@ export class GitHubRepoPoller {
           await this.onTrigger(trig);
         }
       }
+
+      const repoRec = this.db
+        .listRepos()
+        .find((r) => r.githubOwner === owner && r.githubRepo === repo);
+      if (repoRec) {
+        await pollPrCommentFeedbackSignals({
+          octokit: this.octokit,
+          db: this.db,
+          repoId: repoRec.id,
+          owner,
+          repo,
+          prNumber: pr.number
+        });
+      }
     }
 
     return triggers;
@@ -181,15 +331,42 @@ export function createWebhookRouter(
 
   webhooks.on(['pull_request.opened', 'pull_request.synchronize', 'pull_request.reopened'], async ({ payload }) => {
     const installationId = (payload as { installation?: { id?: number } }).installation?.id;
+    const beforeSha = (payload as { before?: string }).before;
     await onTrigger({
       type: 'pull_request',
       owner: payload.repository.owner.login,
       repo: payload.repository.name,
       prNumber: payload.pull_request.number,
       headSha: payload.pull_request.head.sha,
+      ...(payload.action === 'synchronize' ? { isSynchronize: true, ...(beforeSha ? { previousHeadSha: beforeSha } : {}) } : {}),
       baseRef: payload.pull_request.base.ref,
       headRef: payload.pull_request.head.ref,
+      prTitle: payload.pull_request.title,
       installationId
+    });
+  });
+
+  webhooks.on('issue_comment.edited', async ({ payload }) => {
+    if (!payload.issue.pull_request) return;
+    const body = payload.comment.body ?? '';
+    if (!body.includes('<!-- codepulse-summary -->')) return;
+    const prevBody = (payload.changes as { body?: { from?: string } } | undefined)?.body?.from;
+    const selected = parseFinishingTouchesSelections(body, prevBody);
+    if (selected.length === 0) return;
+    const installationId = (payload as { installation?: { id?: number } }).installation?.id;
+    await onTrigger({
+      type: 'pr_finishing_touches',
+      owner: payload.repository.owner.login,
+      repo: payload.repository.name,
+      prNumber: payload.issue.number,
+      headSha: '',
+      baseRef: payload.repository.default_branch,
+      headRef: '',
+      installationId,
+      finishingTouches: selected,
+      commentId: payload.comment.id,
+      commentAuthor: payload.comment.user?.login,
+      commentAuthorAssociation: payload.comment.author_association
     });
   });
 

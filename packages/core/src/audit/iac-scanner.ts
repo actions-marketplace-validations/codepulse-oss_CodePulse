@@ -3,6 +3,8 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DockerfileParser } from 'dockerfile-ast';
+import jmespath from 'jmespath';
 import YAML from 'yaml';
 import {
   mapSeverityToTier,
@@ -179,33 +181,86 @@ export async function runDeepIacScanner(
       }
     }
 
-    // 1. Dockerfile & docker-compose checks
+    // 1. Dockerfile AST & docker-compose checks (dockerfile-ast)
     if (base === 'dockerfile' || base.startsWith('dockerfile.')) {
-      if (!lines.some((l) => /^\s*USER\s+(?!root\b)\S+/i.test(l))) {
-        addIacHit(hits, {
-          ruleId: 'CP-IAC-DOCKER-001',
-          severity: 'high',
-          cwe: 'CWE-250',
-          file,
-          line: 1,
-          title: 'Container runs as root user without non-root USER instruction',
-          body: 'Dockerfile does not switch to an unprivileged USER, increasing container breakout impact.',
-          rec: 'Add `RUN addgroup --system app && adduser --system --ingroup app app` and `USER app`.'
+      try {
+        const df = DockerfileParser.parse(content);
+        const instructions = df.getInstructions();
+        const userInstrs = instructions.filter((ins) => ins.getKeyword().toUpperCase() === 'USER');
+        const hasNonRootUser = userInstrs.some((ins) => {
+          const arg = ins.getArgumentsContent()?.trim().toLowerCase() ?? '';
+          return Boolean(arg && arg !== 'root' && arg !== '0');
         });
-      }
-      lines.forEach((line, idx) => {
-        if (/^\s*FROM\s+\S+:latest\b/i.test(line)) {
+        if (!hasNonRootUser) {
           addIacHit(hits, {
-            ruleId: 'CP-IAC-DOCKER-002',
-            severity: 'medium',
-            cwe: 'CWE-1104',
+            ruleId: 'CP-IAC-DOCKER-001',
+            severity: 'high',
+            cwe: 'CWE-250',
             file,
-            line: idx + 1,
-            title: 'Unpinned `:latest` container base image tag',
-            body: 'Using `:latest` breaks build reproducibility and risks silent breaking/compromised pulls.',
-            rec: 'Pin a specific immutable image tag and SHA-256 digest.'
+            line: 1,
+            title: 'Container runs as root user without non-root USER instruction',
+            body: 'Dockerfile AST shows no non-root USER instruction, increasing container breakout impact.',
+            rec: 'Add `RUN addgroup --system app && adduser --system --ingroup app app` and `USER app`.'
           });
         }
+        const hasHealthcheck = instructions.some((ins) => ins.getKeyword().toUpperCase() === 'HEALTHCHECK');
+        if (!hasHealthcheck) {
+          addIacHit(hits, {
+            ruleId: 'CP-IAC-DOCKER-HEALTH',
+            severity: 'low',
+            cwe: 'CWE-1059',
+            file,
+            line: 1,
+            title: 'Dockerfile omits container HEALTHCHECK instruction',
+            body: 'Orchestrators cannot distinguish wedged processes from healthy ready containers without HEALTHCHECK or probes.',
+            rec: 'Add an explicit `HEALTHCHECK CMD ...` probe instruction.'
+          });
+        }
+        for (const ins of instructions) {
+          const kw = ins.getKeyword().toUpperCase();
+          const lineNum = ins.getRange().start.line + 1;
+          const rawArg = ins.getArgumentsContent() ?? '';
+          if (kw === 'FROM' && (/:latest\b/i.test(rawArg) || (!rawArg.includes('@sha256:') && !rawArg.includes(':') && !/^scratch$/i.test(rawArg.trim())))) {
+            addIacHit(hits, {
+              ruleId: 'CP-IAC-DOCKER-002',
+              severity: 'medium',
+              cwe: 'CWE-1104',
+              file,
+              line: lineNum,
+              title: 'Unpinned `:latest` or untagged container base image in FROM instruction',
+              body: `Base image \`${maskSecrets(rawArg)}\` omits an immutable version tag and SHA-256 digest.`,
+              rec: 'Pin an immutable image tag and SHA-256 digest (`image:tag@sha256:...`).'
+            });
+          }
+          if ((kw === 'ENV' || kw === 'ARG') && /(?:PASSWORD|SECRET|API_KEY|TOKEN|PRIVATE_KEY)\s*=/i.test(rawArg) && !/=\s*["']?$/.test(rawArg)) {
+            addIacHit(hits, {
+              ruleId: 'CP-IAC-DOCKER-SECRET',
+              severity: 'critical',
+              cwe: 'CWE-798',
+              file,
+              line: lineNum,
+              title: `Hardcoded credential/secret inside Dockerfile ${kw} instruction`,
+              body: `Dockerfile \`${kw}\` bakes sensitive variables into immutable image layer history.`,
+              rec: 'Pass runtime secrets via BuildKit `--mount=type=secret` or runtime environment injection.'
+            });
+          }
+          if (kw === 'ADD' && /https?:\/\//i.test(rawArg)) {
+            addIacHit(hits, {
+              ruleId: 'CP-IAC-DOCKER-ADD',
+              severity: 'medium',
+              cwe: 'CWE-494',
+              file,
+              line: lineNum,
+              title: 'Dockerfile `ADD` fetches unverified remote URL',
+              body: '`ADD http(s)://...` retrieves remote archives without cryptographic checksum validation.',
+              rec: 'Use `curl` + `sha256sum -c` inside a `RUN` step or `COPY` from multi-stage build.'
+            });
+          }
+        }
+      } catch {
+        // fallback regex below handles malformed Dockerfiles cleanly
+      }
+      lines.forEach((line, idx) => {
         if (/curl\s+[^|\n]+\|\s*(?:sh|bash)/i.test(line)) {
           addIacHit(hits, {
             ruleId: 'CP-IAC-DOCKER-003',
@@ -371,8 +426,44 @@ export async function runDeepIacScanner(
       });
     }
 
-    // 4. Kubernetes manifest checks
+    // 4. Kubernetes manifest checks (jmespath + line scan)
     if (isK8s) {
+      try {
+        for (const doc of YAML.parseAllDocuments(content)) {
+          const k8sObj = doc.toJSON() as Record<string, unknown> | null;
+          if (!k8sObj || typeof k8sObj !== 'object') continue;
+          const autoMount = jmespath.search(k8sObj, 'spec.template.spec.automountServiceAccountToken ?? spec.automountServiceAccountToken');
+          if (autoMount === true) {
+            addIacHit(hits, {
+              ruleId: 'CP-IAC-K8S-004',
+              severity: 'medium',
+              cwe: 'CWE-269',
+              file,
+              line: 1,
+              title: 'Kubernetes Pod enables `automountServiceAccountToken: true` explicitly',
+              body: 'Auto-mounting service account tokens exposes Kubernetes API credentials to SSRF or RCE in the workload.',
+              rec: 'Set `automountServiceAccountToken: false` unless the workload actively queries the Kubernetes API.'
+            });
+          }
+          const containers = (jmespath.search(k8sObj, 'spec.template.spec.containers || spec.containers') as Array<Record<string, unknown>> | null) ?? [];
+          for (const ctr of containers) {
+            if (jmespath.search(ctr, 'securityContext.readOnlyRootFilesystem') !== true) {
+              addIacHit(hits, {
+                ruleId: 'CP-IAC-K8S-005',
+                severity: 'low',
+                cwe: 'CWE-732',
+                file,
+                line: 1,
+                title: `Kubernetes container \`${String(ctr.name || 'app')}\` lacks \`readOnlyRootFilesystem: true\``,
+                body: 'Writable container root filesystems simplify persistence and binary tampering after RCE.',
+                rec: 'Set `securityContext.readOnlyRootFilesystem: true` with explicit `emptyDir` mounts for writable temp dirs.'
+              });
+            }
+          }
+        }
+      } catch {
+        // Skip Helm template syntax gracefully
+      }
       lines.forEach((l, idx) => {
         if (/privileged\s*:\s*true/i.test(l)) {
           addIacHit(hits, {

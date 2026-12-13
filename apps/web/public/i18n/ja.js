@@ -289,7 +289,7 @@
   "optModeTestSuite": "テストスイート＆リスク監査",
   "lblAuditDepth": "監査深度",
   "optDepthStandard": "標準",
-  "optDepthFortress": "徹底フォートレス（全層ディープ解析）",
+  "optDepthFortress": "ディープマルチパス監査",
   "lblPassiveDast": "パッシブDAST & JSライブラリ検査",
   "btnSelectiveRetest": "Diff選択的リテスト",
   "btnVerifyRuntime": "ランタイムループ検証",

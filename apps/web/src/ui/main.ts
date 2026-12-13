@@ -1,5 +1,7 @@
 import uFuzzy from '@leeoniya/ufuzzy';
 import { api, openExternalDoc, showToast, streamChatSse, subscribeJobSse, withButtonLoading } from './api';
+import { closeFloatingDropdown, isPointInsideActiveDropdown, openFloatingDropdown } from './components/dropdown-portal';
+import { bindFlightRecorderViewerUi, installFrontendFlightHooks, stopFlightRecorderStream } from './flight-recorder-client';
 import { renderMarkdownAstSafeHtml } from './markdown-renderer';
 import { generateRepoAvatarSvgUri, restoreSavedOklchTheme } from './theme-oklch';
 import {
@@ -60,6 +62,8 @@ import {
   clearSettingsDirty,
   detectLocalModelsUi,
   exportWorkspaceBackupUi,
+  importAirGapBundleUi,
+  prewarmEmbeddingsModelUi,
   factoryResetAppUi,
   filterSettingsUi,
   getSelectedModelValue,
@@ -81,6 +85,7 @@ import {
   pruneStorageUi,
   purgeScanHistoryUi,
   renderAiProfileSelectors,
+  renderThemeSwatchGrid,
   resetSettingsSearchUi,
   restoreWorkspaceBackupUi,
   saveGeneralPreferences,
@@ -127,11 +132,47 @@ import {
   removeBaselineSuppressionUi
 } from './trends-dashboard';
 import { THEMES_CATALOG, escapeHtml, state, t } from './types';
+import { cockpitBus } from './event-bus';
+import {
+  proveExploitForFindingUi,
+  setFindingsTableFilter,
+  setFindingsTableSort
+} from './components/findings-table';
+import {
+  applyTeamLicenseUi,
+  loadEnterpriseTeamUi,
+  recordTeamOverrideUi,
+  testTeamAlertsUi
+} from './views/enterprise-team-view';
+import {
+  loadPrTriageWorkspaceUi,
+  reviewPendingPrNotice
+} from './views/pr-triage-view';
+import {
+  loadRepoSchedulesUi,
+  previewScheduleCronUi,
+  saveRepoScheduleUi
+} from './views/schedules-view';
+import {
+  correlateIncidentUi,
+  initSecurityPolicyView,
+  loadRopaPiiMapUi,
+  runCrossLayerOracleUi,
+  runFinOpsCicdLlmUi,
+  runMigrationReplayUi,
+  verifyTicketCriteriaUi
+} from './views/security-policy-view';
+import {
+  bindAdvancedDiagnosticsUi,
+  downloadDiagnosticBundleUi,
+  openLogsFolderUi
+} from './views/settings-advanced';
 import {
   downloadSarif,
   renderLiveJobStepperBanner,
   renderSelectedJob,
   setAllFindingsExpanded,
+  setFindingsLayoutMode,
   setQuickFilterChip,
   showMoreInGroup,
   syncBulkSelectionBar,
@@ -269,7 +310,7 @@ function compareSemverClient(a: string, b: string): number {
 }
 
 win.openWhatsNewModal = () => {
-  const curVer = String((state as { appVersion?: string }).appVersion || '3.3.2').replace(/^v/i, '');
+  const curVer = String((state as { appVersion?: string }).appVersion || '3.4.0').replace(/^v/i, '');
   const badge = document.getElementById('whatsNewBadge');
   const span = document.getElementById('whatsNewVerSpan');
   if (badge) badge.textContent = `Just Updated · v${curVer}`;
@@ -280,7 +321,7 @@ win.openWhatsNewModal = () => {
 win.dismissWhatsNewModal = async () => {
   const modal = document.getElementById('whatsNewModal') as HTMLDialogElement | null;
   if (modal?.open) modal.close();
-  const ver = String((state as { appVersion?: string }).appVersion || '3.3.2').replace(/^v/i, '');
+  const ver = String((state as { appVersion?: string }).appVersion || '3.4.0').replace(/^v/i, '');
   localStorage.setItem('codepulse_last_launched_version', ver);
   await api('/api/settings', {
     method: 'PUT',
@@ -1462,6 +1503,7 @@ win.scanSecretHistoryUi = async (btnEl?: HTMLElement | null) => {
 };
 
 win.switchTab = (tabName: string) => {
+  win.closeAllDropdowns?.();
   document.querySelectorAll<HTMLElement>('#mainTabs .tab').forEach((tEl) => {
     const isTarget = tEl.dataset.tab === tabName;
     tEl.classList.toggle('active', isTarget);
@@ -1473,6 +1515,8 @@ win.switchTab = (tabName: string) => {
     c.classList.toggle('active', active);
     if (active) animateSurfaceEntrance(c as HTMLElement);
   });
+  if (tabName === 'pullRequests') void loadPrTriageWorkspaceUi();
+  if (tabName === 'securityPolicy') void initSecurityPolicyView();
   if (tabName === 'graph') void loadGraph();
   if (tabName === 'mainAudit') {
     void loadPulseAndSlices();
@@ -1490,6 +1534,7 @@ win.switchTab = (tabName: string) => {
     void win.loadMemoryRules();
     void win.loadRulesTabData();
     void win.loadRepoAutomationUi?.();
+    void loadRepoSchedulesUi();
     void win.loadCodePulseIgnoreUi?.();
     void loadRepoConstitutionUi();
   }
@@ -1498,6 +1543,7 @@ win.switchTab = (tabName: string) => {
     void loadGuardrailHookStatusUi();
     void searchProjectBrainUi();
   }
+  cockpitBus.emit('tab:changed', { tab: tabName });
 };
 
 document.querySelectorAll<HTMLElement>('#mainTabs .tab').forEach((btn) => {
@@ -1540,6 +1586,7 @@ win.openSettingsModal = async (paneName = 'general') => {
   win.showSettingsPane(resolvedPane);
   await loadSettings();
   if (resolvedPane === 'advanced') await loadTelemetryPreview();
+  if (resolvedPane === 'team') await loadEnterpriseTeamUi();
   if (resolvedPane === 'shortcuts') renderShortcutsSettingsUi();
   if (resolvedPane === 'credits') {
     await loadCreditsRegistryUi();
@@ -1555,6 +1602,7 @@ win.showSettingsPane = (paneName: string) => {
     p.classList.toggle('hidden', p.id !== `spane-${resolvedPane}`);
   });
   if (resolvedPane === 'advanced') void loadTelemetryPreview();
+  if (resolvedPane === 'team') void loadEnterpriseTeamUi();
   if (resolvedPane === 'shortcuts') renderShortcutsSettingsUi();
   if (resolvedPane === 'credits') {
     void loadCreditsRegistryUi();
@@ -1620,6 +1668,7 @@ win.renderCommandPaletteResults = () => {
     { label: 'Export Standalone Interactive HTML Report', hint: 'Zero-dependency .html audit report', run: () => void win.exportJobHtml(null, null) },
     { label: 'Detect Local Ollama / LM Studio Models', hint: 'Scan localhost:11434 & 1234', run: () => { void win.openSettingsModal('ai'); setTimeout(() => void detectLocalModelsUi(null), 150); } },
     { label: 'Export / Restore Workspace Backup (.json)', hint: 'Portable SQLite + Settings backup', run: () => void win.openSettingsModal('privacy') },
+    { label: 'Diagnostics: Live Activity Log (Flight Recorder)', hint: 'Settings -> Advanced · SSE log stream, Copy & Diagnostic .zip', run: () => void win.openDiagnosticsDrawer() },
     { label: 'Toggle Live Runner Console (xterm.js)', hint: 'Bottom stdout/stderr drawer', run: () => toggleRunnerDrawer() },
     { label: 'Export CycloneDX SBOM', hint: 'Generate sbom.cdx.json', run: () => void exportSbomFromTrendsUi() },
     { label: 'Run Local Debate Review', hint: 'Scan local_uncommitted', run: () => win.runAction('local_uncommitted', 'debate') },
@@ -1639,9 +1688,11 @@ win.renderCommandPaletteResults = () => {
     { label: 'Language: Español', hint: 'LTR', run: () => setLanguage('es') },
     { label: 'Language: Français', hint: 'LTR', run: () => setLanguage('fr') },
     ...THEMES_CATALOG.map((th) => ({ label: `Theme: ${th.label}`, hint: `Switch palette (${th.id})`, run: () => setTheme(th.id) })),
+    { label: 'Open Pull Requests & Triage', hint: 'PR Inbox, Slash Commands & Rule Accuracy', run: () => win.switchTab('pullRequests') },
+    { label: 'Open Security & Policy Radar', hint: 'Cross-Layer Oracle, RoPA PII, Migration Replay, Incidents & Tickets', run: () => win.switchTab('securityPolicy') },
     { label: 'Open Blast Radius Graph', hint: 'Tab: Graph, PageRank & Layer Boundaries', run: () => win.switchTab('graph') },
     { label: 'Open Main Audit & Pulse Score', hint: 'Tab: Main Audit', run: () => win.switchTab('mainAudit') },
-    { label: 'Open Agent Bridge (/mcp)', hint: 'Tab: 44 MCP Tools & Resources', run: () => win.switchTab('bridge') },
+    { label: 'Open Agent Bridge (/mcp)', hint: 'Tab: 57 MCP Tools & Resources', run: () => win.switchTab('bridge') },
     ...state.repos.map((r) => ({ label: `Select Repo: ${r.name}`, hint: r.localPath || `${r.githubOwner}/${r.githubRepo}`, run: () => win.selectRepo(r.id) })),
     ...findingItems,
     ...astFileItems
@@ -1739,7 +1790,7 @@ win.checkUpdatesFromMenu = async () => {
   if (st.status === 'available') {
     showToast('info', `Update v${st.latestVersion} available!`);
   } else {
-    showToast('ok', `CodePulse v${st.currentVersion || (state as { appVersion?: string }).appVersion || '3.3.2'} is up to date.`);
+    showToast('ok', `CodePulse v${st.currentVersion || (state as { appVersion?: string }).appVersion || '3.4.0'} is up to date.`);
   }
 };
 
@@ -2600,10 +2651,20 @@ win.refreshPreFlightEstimate = async (btnEl?: HTMLElement | null) => {
           : e.isLocalFree
             ? `$0.00 (Free / Local · ${modelLabel})`
             : `~$${Number(e.estimatedCostUsd ?? 0).toFixed(4)} (${modelLabel})`;
-      const depthTag = auditDepth === 'exhaustive_fortress' ? ' · Fortress' : '';
+      const depthTag = auditDepth === 'exhaustive_fortress' ? ' · Deep Multi-Pass' : '';
       const fileCountNum = Number(e.fileCount ?? 0);
-      const sliceCountNum = Number(e.estimatedSliceCount ?? (fileCountNum > 0 ? 1 : 0));
-      el.textContent = `Est${depthTag}: ${fileCountNum.toLocaleString()} files · ${sliceCountNum.toLocaleString()} slices · ~${Number(e.estimatedTotalTokens ?? e.astSlicedTokens ?? 0).toLocaleString()} tokens (${e.tokenSavingsPercent ?? 0}% AST saved) · ${costBadge}`;
+      const eligibleNum = e.eligibleCodeFiles !== undefined ? Number(e.eligibleCodeFiles) : null;
+      const testNum = e.testFilesCount !== undefined ? Number(e.testFilesCount) : 0;
+      const nonCodeNum = e.nonCodeFilesCount !== undefined ? Number(e.nonCodeFilesCount) : 0;
+      const fileBreakdown =
+        eligibleNum !== null
+          ? `${fileCountNum.toLocaleString()} files (${eligibleNum.toLocaleString()} code, ${testNum.toLocaleString()} tests, ${nonCodeNum.toLocaleString()} other)`
+          : `${fileCountNum.toLocaleString()} files`;
+      const sliceCountNum = Number(e.semanticSliceCount ?? e.estimatedSliceCount ?? (fileCountNum > 0 ? 1 : 0));
+      const batchCountNum = Number(e.estimatedBatchCount ?? sliceCountNum);
+      const durSec = Number(e.estimatedDurationSec ?? 0);
+      const etaBadge = durSec >= 60 ? `~${Math.round(durSec / 60)}m ETA` : durSec > 0 ? `~${durSec}s ETA` : '';
+      el.textContent = `Est${depthTag}: ${fileBreakdown} · ${sliceCountNum.toLocaleString()} slices (${batchCountNum.toLocaleString()} batches) · ~${Number(e.estimatedTotalTokens ?? e.astSlicedTokens ?? 0).toLocaleString()} tokens (${e.tokenSavingsPercent ?? 0}% AST saved)${etaBadge ? ` · ${etaBadge}` : ''} · ${costBadge}`;
     }
   };
   if (btnEl) await withButtonLoading(btnEl, run);
@@ -4058,6 +4119,8 @@ win.detectLocalModelsUi = detectLocalModelsUi;
 win.testTelemetryConnectionUi = testTelemetryConnectionUi;
 win.exportWorkspaceBackupUi = exportWorkspaceBackupUi;
 win.restoreWorkspaceBackupUi = restoreWorkspaceBackupUi;
+win.importAirGapBundleUi = importAirGapBundleUi;
+win.prewarmEmbeddingsModelUi = prewarmEmbeddingsModelUi;
 win.explainSimpleFromDiff = explainSimpleFromDiff;
 win.toggleSplitDiffBehavioralSummary = toggleSplitDiffBehavioralSummary;
 
@@ -4226,8 +4289,7 @@ win.loadSeoGeoHistoryUi = loadSeoGeoHistoryUi;
 win.inspectSavedSeoRun = inspectSavedSeoRun;
 
 win.closeAllDropdowns = () => {
-  document.querySelectorAll('.dropdown-menu').forEach((m) => m.classList.add('hidden'));
-  document.querySelectorAll('.menu-subpanel').forEach((s) => s.classList.add('hidden'));
+  closeFloatingDropdown();
 };
 win.toggleSubMenu = (btnEl: HTMLElement, ev?: Event) => {
   ev?.stopPropagation();
@@ -4252,31 +4314,24 @@ win.toggleSubMenu = (btnEl: HTMLElement, ev?: Event) => {
   }
 };
 win.toggleDropdownMenu = (menuId: string) => {
-  const menu = document.getElementById(menuId) as HTMLElement | null;
-  if (!menu) return;
-  const wasHidden = menu.classList.contains('hidden');
-  win.closeAllDropdowns();
-  if (wasHidden) {
-    if (menuId === 'menuViewDrop') syncViewMenuState();
-    menu.classList.remove('hidden');
-    const trigger = menu.closest('.dropdown-wrap')?.querySelector('button')?.getBoundingClientRect();
-    if (trigger) {
-      const isRtl = document.documentElement.dir === 'rtl';
-      menu.style.position = 'fixed';
-      menu.style.zIndex = '900';
-      menu.style.inset = 'auto';
-      const menuHeight = menu.offsetHeight || 240;
-      const menuWidth = menu.offsetWidth || 240;
-      const top = trigger.bottom + menuHeight + 8 > window.innerHeight ? Math.max(8, trigger.top - menuHeight - 6) : trigger.bottom + 5;
-      const preferredLeft = isRtl ? trigger.right - menuWidth : trigger.left;
-      const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - menuWidth - 8));
-      menu.style.top = `${Math.round(top)}px`;
-      menu.style.left = `${Math.round(left)}px`;
-    }
+  if (menuId === 'menuViewDrop') syncViewMenuState();
+  openFloatingDropdown(menuId);
+};
+win.openDiagnosticsDrawer = async () => {
+  await win.openSettingsModal('advanced');
+  const details = document.getElementById('diagnosticsFlightRecorderPanel') as HTMLDetailsElement | null;
+  if (details) {
+    details.open = true;
+    details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 };
 document.addEventListener('click', (ev) => {
-  if (!(ev.target as HTMLElement | null)?.closest('.dropdown-wrap')) {
+  if (!isPointInsideActiveDropdown(ev.target as HTMLElement | null)) {
+    win.closeAllDropdowns();
+  }
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
     win.closeAllDropdowns();
   }
 });
@@ -4724,6 +4779,25 @@ win.setQuickUiScale = setQuickUiScale;
 win.setQuickUiDensity = setQuickUiDensity;
 win.toggleQuickSoundFx = toggleQuickSoundFx;
 win.toggleQuickReducedMotion = toggleQuickReducedMotion;
+win.setFindingsLayoutMode = setFindingsLayoutMode;
+win.setFindingsTableSort = setFindingsTableSort;
+win.setFindingsTableFilter = setFindingsTableFilter;
+win.proveExploitForFindingUi = proveExploitForFindingUi;
+win.previewScheduleCronUi = previewScheduleCronUi;
+win.saveRepoScheduleUi = saveRepoScheduleUi;
+win.loadPrTriageWorkspaceUi = loadPrTriageWorkspaceUi;
+win.reviewPendingPrNotice = reviewPendingPrNotice;
+win.runCrossLayerOracleUi = runCrossLayerOracleUi;
+win.loadRopaPiiMapUi = loadRopaPiiMapUi;
+win.runMigrationReplayUi = runMigrationReplayUi;
+win.runFinOpsCicdLlmUi = runFinOpsCicdLlmUi;
+win.correlateIncidentUi = correlateIncidentUi;
+win.verifyTicketCriteriaUi = verifyTicketCriteriaUi;
+win.applyTeamLicenseUi = applyTeamLicenseUi;
+win.recordTeamOverrideUi = recordTeamOverrideUi;
+win.testTeamAlertsUi = testTeamAlertsUi;
+win.downloadDiagnosticBundleUi = downloadDiagnosticBundleUi;
+win.openLogsFolderUi = openLogsFolderUi;
 
 win.runMenuRoleOrAction = async (action: string) => {
   if (action.startsWith('role:')) {
@@ -4790,11 +4864,20 @@ if (win.codepulseDesktop?.isDesktop) {
   win.codepulseDesktop.onWindowMaximized?.((m: boolean) => syncMaxGlyph(Boolean(m)));
 }
 
+installFrontendFlightHooks();
+bindFlightRecorderViewerUi();
+bindAdvancedDiagnosticsUi();
+document.getElementById('settingsModal')?.addEventListener('close', () => {
+  stopFlightRecorderStream();
+});
+
 applyTheme(state.theme);
-restoreSavedOklchTheme();
+if (restoreSavedOklchTheme()) {
+  renderThemeSwatchGrid();
+}
 applyLang(renderUpdateState);
 if (localStorage.getItem('codepulse_particles_enabled') === '1') {
-  void toggleAmbientParticlesUi(true);
+  void toggleAmbientParticlesUi(true, state.theme);
 }
 restoreSidebarAccordionFromLocalCache();
 initCustomSelects();

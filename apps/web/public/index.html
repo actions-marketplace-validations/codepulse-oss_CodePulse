@@ -243,6 +243,14 @@
             <span class="nav-item-left"><span data-i18n="tabFindings">Findings &amp; Code</span></span>
             <span class="nav-item-right"><span id="tabBadge-findings" class="tab-count-badge hidden">0</span></span>
           </button>
+          <button class="tab nav-item-btn" data-tab="pullRequests" data-tip="Pull Requests, PR Triage Inbox, slash commands &amp; rule feedback" onclick="switchTab('pullRequests')">
+            <span class="nav-item-left"><span>Pull Requests &amp; Triage</span></span>
+            <span class="nav-item-right"><span id="tabBadge-pullRequests" class="tab-count-badge hidden">0</span></span>
+          </button>
+          <button class="tab nav-item-btn" data-tab="securityPolicy" data-tip="Cross-Layer Oracle, RoPA PII Map, Migration Replay, FinOps, Incidents &amp; Tickets" onclick="switchTab('securityPolicy')">
+            <span class="nav-item-left"><span>Security &amp; Policy</span></span>
+            <span class="nav-item-right"><span id="tabBadge-securityPolicy" class="tab-count-badge hidden">0</span></span>
+          </button>
           <button class="tab nav-item-btn" data-tab="graph" data-tip-key="tabGraph" onclick="switchTab('graph')">
             <span class="nav-item-left"><span data-i18n="tabGraph">Blast Radius Graph</span></span>
             <span class="nav-item-right"><span id="tabBadge-graph" class="tab-count-badge hidden">0</span></span>
@@ -375,12 +383,13 @@
                 </select>
               </label>
               <label><span data-i18n="lblAuditDepth">Audit Depth</span>
-                <select id="launchDepth" onchange="refreshPreFlightEstimate()" data-tip="Standard for fast feedback or Exhaustive Fortress for full deep analysis">
-                  <option value="standard" data-i18n="optDepthStandard">Standard</option>
-                  <option value="exhaustive_fortress" data-i18n="optDepthFortress">Exhaustive Fortress (Deep Multi-Pass)</option>
+                <select id="launchDepth" onchange="refreshPreFlightEstimate()" data-tip="Quick for diff-only triage, Standard for PR balance, or Deep Multi-Pass for full repository verification">
+                  <option value="quick">Quick Audit</option>
+                  <option value="standard" data-i18n="optDepthStandard" selected>Standard</option>
+                  <option value="exhaustive_fortress" data-i18n="optDepthFortress">Deep Multi-Pass Audit</option>
                 </select>
               </label>
-              <label><span>Agent-1 (Primary Reviewer)</span>
+              <label><span>Primary AI Reviewer</span>
                 <div class="row-gap" style="flex-wrap:nowrap">
                   <select id="launcherAiSelect" style="flex:1;min-width:140px" onchange="activateAiProfileUi(this.value)" data-tip="Select the primary AI model used to discover issues">
                     <option value="">Active Vault (Default)</option>
@@ -388,9 +397,9 @@
                   <button type="button" id="launcherAddModelBtn" class="btn btn-xs btn-ghost" onclick="openSettingsModal('ai')" data-tip="Add a new AI provider or model API key">+ Add</button>
                 </div>
               </label>
-              <label><span>Agent-2 (Independent Verifier)</span>
+              <label><span>Independent Verifier</span>
                 <select id="launcherVerifierSelect" onchange="onLauncherVerifierChanged(this.value)" data-tip="Pick an independent second AI model to cross-verify findings and reduce false positives">
-                  <option value="">Same as Agent-1 / Routing</option>
+                  <option value="">Same as Primary / Routing</option>
                 </select>
               </label>
             </div>
@@ -482,6 +491,10 @@
           <button type="button" id="findingsShortcutsBtn" class="btn btn-xs btn-ghost" onclick="openSettingsModal('shortcuts')" data-tip="Keyboard Shortcuts: j/k Move · d Split Diff · f Auto-Fix · / Filter" aria-label="Keyboard Shortcuts">
             <span>?</span>
           </button>
+          <div class="row-gap" style="gap:2px">
+            <button type="button" id="findingsViewListBtn" class="btn btn-xs btn-primary" onclick="setFindingsLayoutMode('list')" data-tip="Grouped virtualized findings cards">List</button>
+            <button type="button" id="findingsViewTableBtn" class="btn btn-xs btn-ghost" onclick="setFindingsLayoutMode('table')" data-tip="Sortable and filterable multi-column table view">Table</button>
+          </div>
           <span id="findingsCountLabel" class="muted mono"></span>
         </div>
 
@@ -508,6 +521,64 @@
           Select or run a scan to inspect verified findings, blast radius, and patch suggestions.
         </div>
         <div id="findingsList" class="findings-list"></div>
+        <div id="findingsTableView" class="card hidden" style="margin-top:8px"></div>
+      </div>
+
+      <div id="tab-pullRequests" class="tab-content">
+        <div id="prTriageWorkspaceRoot" class="form-stack"></div>
+      </div>
+
+      <div id="tab-securityPolicy" class="tab-content">
+        <div class="toolbar">
+          <button type="button" class="btn btn-primary" onclick="runCrossLayerOracleUi(this)">Cross-Layer &amp; Policy Oracle</button>
+          <button type="button" class="btn btn-secondary" onclick="loadRopaPiiMapUi(this)">RoPA PII Flow Map</button>
+          <button type="button" class="btn btn-secondary" onclick="runMigrationReplayUi(this)">Replay DB Migrations</button>
+          <button type="button" class="btn btn-secondary" onclick="runFinOpsCicdLlmUi(this)">FinOps + CI/CD + LLM</button>
+        </div>
+
+        <details class="card form-stack" open>
+          <summary style="cursor:pointer;font-weight:600">Cross-Layer Drift &amp; Policy-vs-Code Oracle</summary>
+          <div id="secOracleOutput" class="list muted" style="margin-top:8px">Detect API/GraphQL/SQL contract drift and conflicting auth, timeout, or retry policies against actual code.</div>
+        </details>
+
+        <details class="card form-stack" style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:600">Privacy Engineering &amp; RoPA PII Data-Flow Map (GDPR / Saudi PDPL / CCPA)</summary>
+          <div id="secRopaSankeyChart" class="hidden" style="width:100%;height:260px;margin-top:8px"></div>
+          <div id="secRopaOutput" class="list muted" style="margin-top:8px">Click "RoPA PII Flow Map" to trace sensitive fields from ingestion into logs, telemetry, or external sinks.</div>
+        </details>
+
+        <details class="card form-stack" style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:600">Schema &amp; Migration Simulator (PGlite Replay &amp; Lock Safety)</summary>
+          <div id="secMigrationOutput" class="list muted" style="margin-top:8px">Click "Replay DB Migrations" to test SQL migrations against embedded PGlite WASM and inspect table locks or missing RLS.</div>
+        </details>
+
+        <details class="card form-stack" style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:600">Cloud FinOps, CI/CD Supply-Chain &amp; OWASP LLM Top-10</summary>
+          <div id="secFinOpsOutput" class="list muted" style="margin-top:8px">Click "FinOps + CI/CD + LLM" to audit Terraform/Kubernetes cost traps, unpinned GitHub Actions, and LLM security.</div>
+        </details>
+
+        <details id="secIncidentCorrelatorDrawer" class="card form-stack" style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:600">Production Incident Stack Correlator &amp; Bug Archeology</summary>
+          <div class="form-stack" style="margin-top:8px;gap:8px">
+            <textarea id="secIncidentTraceInput" rows="4" class="mono" placeholder="Paste error stack trace or Sentry/OpenTelemetry JSON snippet..."></textarea>
+            <div class="row-gap">
+              <button type="button" id="secCorrelateIncidentBtn" class="btn btn-sm btn-primary" onclick="correlateIncidentUi(this)">Correlate Root Cause</button>
+            </div>
+            <div id="secIncidentOutput" class="list muted">Maps stack frames directly to repository AST symbols, recent churn commits, and open security findings.</div>
+          </div>
+        </details>
+
+        <details id="secTicketVerifierDrawer" class="card form-stack" style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:600">Ticket Acceptance Criteria Verifier</summary>
+          <div class="form-stack" style="margin-top:8px;gap:8px">
+            <input type="text" id="secTicketTitleInput" placeholder="Ticket / RFC title (e.g. ENG-142 Enforce Tenant RLS)" />
+            <textarea id="secTicketBodyInput" rows="3" placeholder="- [ ] Require auth.uid() on billing RPCs&#10;- [ ] Reject unauthenticated webhook POSTs"></textarea>
+            <div class="row-gap">
+              <button type="button" id="secVerifyTicketBtn" class="btn btn-sm btn-secondary" onclick="verifyTicketCriteriaUi(this)">Verify Acceptance Criteria</button>
+            </div>
+            <div id="secTicketOutput" class="list muted">Matches Markdown checklist criteria (and repo docs/rfcs/*.md) against actual code paths.</div>
+          </div>
+        </details>
       </div>
 
       <div id="tab-graph" class="tab-content">
@@ -748,8 +819,13 @@
                 <option value="1440">Every 24 Hours</option>
               </select>
             </label>
-            <button type="button" id="saveAutomationBtn" class="btn btn-sm btn-primary" onclick="saveRepoAutomationUi(this)" data-tip="Apply Watch Mode and scheduled scan interval">Save Automation</button>
+            <label style="flex:1;min-width:180px"><span>Custom Cron Expression (Optional)</span>
+              <input type="text" id="scheduleCronInput" class="mono" placeholder="0 9 * * 1-5" oninput="previewScheduleCronUi()" />
+            </label>
+            <button type="button" id="saveAutomationBtn" class="btn btn-sm btn-primary" onclick="saveRepoScheduleUi(this)" data-tip="Apply Watch Mode and scheduled scan interval">Save Automation</button>
           </div>
+          <div class="row-gap" style="margin-top:4px"><span id="scheduleCronPreview" class="pill pill-muted">Manual only (no cron schedule set)</span></div>
+          <div id="scheduleStatusCard" class="muted mono" style="font-size:11px"></div>
           <div id="automationStatusLine" class="muted mono">Select a local repository to enable Watch Mode or Scheduled Sweeps.</div>
         </div>
 
@@ -776,9 +852,9 @@
         <div class="toolbar">
           <button class="btn btn-primary" onclick="installAllDetectedAgents(this)" data-i18n="connectAgents" data-tip="Automatically configure CodePulse MCP inside installed coding assistants (Cursor, Claude, VS Code, Windsurf, Codex)">Connect My Agents (1-Click)</button>
           <button type="button" id="togglePreEditHooksBtn" class="btn btn-secondary" onclick="togglePreEditHooksUi(this)" data-i18n="btnInstallGuardHooks" data-tip="Install or remove PreToolUse/PostToolUse pre-edit AI Guardrail hooks for Claude Code, Cursor, Windsurf, and Antigravity">Install Pre-Edit AI Guardrail Hooks</button>
-          <button class="btn btn-secondary" onclick="testMcpHealth(this)" data-i18n="btnTestMcp" data-tip="Verify local MCP server readiness and inspect active tool count (52 tools)">Test MCP Health</button>
+          <button class="btn btn-secondary" onclick="testMcpHealth(this)" data-i18n="btnTestMcp" data-tip="Verify local MCP server readiness and inspect active tool count (57 tools)">Test MCP Health</button>
           <button class="btn btn-ghost" onclick="loadBridgePlatforms(this)" data-i18n="btnRescanAgents" data-tip="Re-scan this computer for installed IDEs and coding agents">Rescan Machine</button>
-          <span id="mcpToolsBadge" class="pill pill-accent" data-tip="Full-parity local & HTTP MCP tools available">52 MCP Tools</span>
+          <span id="mcpToolsBadge" class="pill pill-accent" data-tip="Full-parity local & HTTP MCP tools available">57 MCP Tools</span>
           <span id="mcpHealthStatus" class="muted mono"></span>
         </div>
         <div class="card form-stack" style="margin-bottom:10px">
@@ -968,6 +1044,10 @@
         <button class="settings-nav-btn" data-spane="advanced" onclick="showSettingsPane('advanced')" data-tip="Desktop startup, proxy, offline Air-Gap mode, privacy firewall, backups, and reset">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <span data-i18n="setTabAdvanced">Data &amp; Advanced</span>
+        </button>
+        <button class="settings-nav-btn" data-spane="team" onclick="showSettingsPane('team')" data-tip="Commercial license verification, immutable policy override logs, and webhook alerts">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Team &amp; License</span>
         </button>
         <div class="settings-nav-sep"></div>
         <button class="settings-nav-btn" data-spane="shortcuts" onclick="showSettingsPane('shortcuts')" data-tip="Keyboard shortcuts for navigation, scans, and findings review">
@@ -1182,7 +1262,7 @@
               <input type="password" id="dialApiKey" data-i18n-placeholder="phApiKey" placeholder="Paste API key..." />
             </label>
             <details class="advanced-ai-details">
-              <summary class="clickable muted" style="font-size:12px;font-weight:600;padding:4px 0">Agent-1 / Agent-2 Routing, Failover &amp; Token Limits</summary>
+              <summary class="clickable muted" style="font-size:12px;font-weight:600;padding:4px 0">Primary / Verifier Routing, Failover &amp; Token Limits</summary>
               <div class="form-stack" style="margin-top:8px">
                 <div class="grid3" style="gap:10px">
                   <label><span>Temperature (0.0–1.5)</span>
@@ -1202,14 +1282,14 @@
                   <input type="text" id="dialCustomHeaders" class="mono" placeholder='{"X-Org-Gateway":"team-sec"}' />
                 </label>
                 <div class="setting-section" style="margin:6px 0">
-                  <h5 class="setting-section-title" style="margin:0 0 6px" data-i18n="setSecStageRouting">Agent-1 Discovery &amp; Agent-2 Verifier Routing</h5>
+                  <h5 class="setting-section-title" style="margin:0 0 6px" data-i18n="setSecStageRouting">Primary Discovery &amp; Verifier Routing</h5>
                   <div class="grid3" style="gap:8px">
-                    <label><span>Agent-1 (Discovery)</span>
+                    <label><span>Primary (Discovery)</span>
                       <select id="settingsRouteDiscovery" class="stage-routing-select" onchange="markSettingsDirty()" data-tip="Model used for broad codebase discovery">
                         <option value="">Use Active Profile</option>
                       </select>
                     </label>
-                    <label><span>Agent-2 (Verifier)</span>
+                    <label><span>Independent Verifier</span>
                       <select id="settingsRouteVerifier" class="stage-routing-select" onchange="markSettingsDirty()" data-tip="Independent model used to cross-check findings">
                         <option value="">Use Active Profile</option>
                       </select>
@@ -1511,7 +1591,7 @@
         <div id="spane-updates" class="settings-pane form-stack hidden">
           <div class="setting-section">
             <h4 class="setting-section-title" data-i18n="setTabUpdates">Software Updates</h4>
-            <div id="settingsUpdateStatus" class="card muted mono">Current version: v3.3.2</div>
+            <div id="settingsUpdateStatus" class="card muted mono">Current version: v3.4.0</div>
             <label class="switch-row" data-tip="Download new releases automatically in the background (asks before restarting)">
               <span class="switch-meta"><span class="switch-title" data-i18n="lblAutoDownloadUpdates">Auto-download updates in background (asks before restart)</span></span>
               <span class="switch-control"><input type="checkbox" id="settingsAutoDownload" /><span class="switch-slider"></span></span>
@@ -1601,8 +1681,41 @@
               <button type="button" id="pruneStorageBtn" class="btn btn-sm btn-ghost" onclick="pruneStorageUi(this)" data-i18n="btnPruneJobs" data-tip="Keep the 50 most recent scans and remove older runs">Prune Old Scans (&gt;50)</button>
               <button type="button" id="exportBackupBtn" class="btn btn-sm btn-secondary" onclick="exportWorkspaceBackupUi(this)" data-i18n="btnExportBackup" data-tip="Export repos, rules, and preferences to JSON (excludes API keys)">Export Backup (.json)</button>
               <button type="button" id="restoreBackupBtn" class="btn btn-sm btn-ghost" onclick="restoreWorkspaceBackupUi()" data-i18n="btnRestoreBackup" data-tip="Restore workspace configuration from a saved JSON backup">Restore Backup...</button>
+              <button type="button" id="importAirGapBundleBtn" class="btn btn-sm btn-secondary" onclick="importAirGapBundleUi()" data-tip="Import an offline Air-Gap rule & embedding bundle (.zip) into user cache">Import Air-Gap Bundle (.zip)</button>
+              <button type="button" id="prewarmEmbeddingsBtn" class="btn btn-sm btn-ghost" onclick="prewarmEmbeddingsModelUi(this)" data-tip="Download local semantic search model into user cache (skipped in Air-Gap mode)">Pre-Warm Local Brain</button>
               <input type="file" id="restoreBackupFileInput" accept=".json,application/json" class="hidden" />
+              <input type="file" id="importAirGapFileInput" accept=".zip,application/zip" class="hidden" />
             </div>
+          </div>
+
+          <div class="setting-section">
+            <details id="diagnosticsFlightRecorderPanel" class="diagnostics-drawer">
+              <summary>Diagnostics &amp; Live Activity Log (Flight Recorder · Redacted Local NDJSON)</summary>
+              <div class="form-stack" style="gap:8px">
+                <div class="muted mono" style="font-size:11px">Log dir: <span id="flightLogDirPath">Resolving...</span></div>
+                <div class="row-gap" style="justify-content:space-between;flex-wrap:wrap">
+                  <div id="flightFilterChips" class="row-gap" style="gap:4px">
+                    <button type="button" class="btn btn-xs btn-secondary active" data-fsrc="all">All</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="ui">UI</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="api">API</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="scan">Scan</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="ai">AI</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="errors">Errors</button>
+                  </div>
+                  <input type="text" id="flightSearchInput" placeholder="Search logs..." style="max-width:190px;padding:4px 8px;font-size:11px" />
+                </div>
+                <div id="flightLogList" class="flight-log-box"></div>
+                <div class="row-gap" style="flex-wrap:wrap">
+                  <button type="button" id="flightPauseBtn" class="btn btn-xs btn-secondary">Pause Auto-Scroll</button>
+                  <button type="button" id="flightCopyBtn" class="btn btn-xs btn-secondary">Copy</button>
+                  <button type="button" id="flightExportLogBtn" class="btn btn-xs btn-secondary">Export .log</button>
+                  <button type="button" id="flightExportJsonBtn" class="btn btn-xs btn-secondary">Export .json</button>
+                  <button type="button" id="flightExportZipBtn" class="btn btn-xs btn-primary">Export Diagnostic Bundle (.zip)</button>
+                  <button type="button" id="flightOpenFolderBtn" class="btn btn-xs btn-ghost">Open Logs Folder</button>
+                  <button type="button" id="flightClearBtn" class="btn btn-xs btn-ghost">Clear</button>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="setting-section setting-section-danger">
@@ -1612,6 +1725,36 @@
               <button type="button" id="purgeHistoryStorageBtn" class="btn btn-sm btn-ghost" onclick="purgeScanHistoryUi(this)" data-tip="Delete all scan history while keeping connected repos and credentials">Purge Scan History</button>
               <button type="button" id="factoryResetStorageBtn" class="btn btn-sm btn-danger" onclick="factoryResetAppUi(this)" data-tip="Erase all repos, history, settings, and cache (asks confirmation)">Factory Reset App Data</button>
             </div>
+          </div>
+        </div>
+
+        <!-- 8. Team & Enterprise Governance -->
+        <div id="spane-team" class="settings-pane form-stack hidden">
+          <div class="setting-section">
+            <h4 class="setting-section-title">License &amp; Entitlements</h4>
+            <div id="teamLicenseStatusBox" class="card muted">Loading edition status...</div>
+            <label><span>Ed25519 Signed License Token (Optional Commercial Features)</span>
+              <textarea id="teamLicenseInput" rows="2" class="mono" placeholder="cp1.eyJvcmdJZCI6..."></textarea>
+            </label>
+            <div class="row-gap">
+              <button type="button" class="btn btn-sm btn-primary" onclick="applyTeamLicenseUi(this)">Verify &amp; Apply License</button>
+            </div>
+          </div>
+          <div class="setting-section">
+            <h4 class="setting-section-title">Immutable Policy Override Audit Log</h4>
+            <div id="teamOverrideAuditBox" class="list muted">Loading hash-chained audit log...</div>
+            <div class="row-gap" style="margin-top:6px">
+              <input type="text" id="teamOverrideRuleInput" placeholder="Rule ID (e.g. MERGE_GATE)" style="max-width:180px" />
+              <input type="text" id="teamOverrideReasonInput" placeholder="Audit justification reason..." style="flex:1" />
+              <button type="button" class="btn btn-sm btn-secondary" onclick="recordTeamOverrideUi(this)">Record Waiver</button>
+            </div>
+          </div>
+          <div class="setting-section">
+            <div class="card-header">
+              <h4 class="setting-section-title">Webhook Alert Channels (Slack / Teams / Discord)</h4>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="testTeamAlertsUi(this)">Send Test Ping</button>
+            </div>
+            <div id="teamAlertChannelsBox" class="list muted">Loading alert configuration...</div>
           </div>
         </div>
 
@@ -1734,7 +1877,7 @@
       <!-- Stage 0: Flagship Welcome Screen -->
       <div id="wizStep0" class="form-stack">
         <div class="wizard-hero">
-          <div class="wizard-hero-badge" id="wizHeroBadge">v3.3.2 · Local-First AI Intelligence</div>
+          <div class="wizard-hero-badge" id="wizHeroBadge">v3.4.0 · Local-First AI Intelligence</div>
           <h2 style="margin:6px 0 4px" data-i18n="wizHeroTitle">Ship Safer Code, Docs &amp; Visibility — Privately on Your Machine</h2>
           <p class="muted" style="margin:0" data-i18n="wizHeroSub">Zero cloud lock-in. Tree-sitter AST graphs across 36+ languages, multi-agent SAST review, and Dual SEO/GEO/Core Web Vitals in one calm cockpit.</p>
           <div class="wizard-trust-strip">
@@ -2249,8 +2392,8 @@
     <div class="form-stack">
       <div class="card-header">
         <div>
-          <div class="pill pill-accent" id="whatsNewBadge">Just Updated · v3.3.2</div>
-          <h3 id="whatsNewTitle" style="margin:6px 0 2px">What's New in CodePulse <span id="whatsNewVerSpan">v3.3.2</span></h3>
+          <div class="pill pill-accent" id="whatsNewBadge">Just Updated · v3.4.0</div>
+          <h3 id="whatsNewTitle" style="margin:6px 0 2px">What's New in CodePulse <span id="whatsNewVerSpan">v3.4.0</span></h3>
           <div class="muted" style="font-size:12px">Your repositories, API keys, themes, and preferences stayed intact. Here is what improved:</div>
         </div>
         <button type="button" class="btn btn-sm btn-ghost" onclick="dismissWhatsNewModal()" aria-label="Close">&times;</button>

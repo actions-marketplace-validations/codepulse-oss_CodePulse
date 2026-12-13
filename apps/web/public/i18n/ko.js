@@ -289,7 +289,7 @@
   "optModeTestSuite": "테스트 스위트 & 위험 커버리지",
   "lblAuditDepth": "감사 깊이",
   "optDepthStandard": "표준",
-  "optDepthFortress": "완전 요새 (다중 심층 스캔)",
+  "optDepthFortress": "심층 다중 패스 감사",
   "lblPassiveDast": "패시브 DAST & 클라이언트 JS",
   "btnSelectiveRetest": "선택적 재테스트 (Diff)",
   "btnVerifyRuntime": "런타임 루프 검증",

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { persistEnvVariables } from '@codepulse-oss/core';
+import { getFlightRecorder, persistEnvVariables } from '@codepulse-oss/core';
 import {
   createCodePulseServer,
   type CodePulseAppInstance,
@@ -26,6 +26,7 @@ type WorkerInbound =
   | { type: 'update_status'; status: UpdateStatusPayload }
   | { type: 'enqueue_scan'; repoPath: string; target: 'local_uncommitted'; mode: 'debate' }
   | { type: 'report_crash'; component: string; errorCode?: string; message?: string }
+  | { type: 'record_flight'; level?: 'debug' | 'info' | 'warn' | 'error'; source?: 'ui' | 'api' | 'scan' | 'ai' | 'ipc' | 'system'; event: string; message: string }
   | { type: 'shutdown' };
 
 const port = process.parentPort;
@@ -35,7 +36,7 @@ if (!port) {
 
 let serverInstance: CodePulseAppInstance | null = null;
 let cachedUpdateStatus: UpdateStatusPayload = {
-  currentVersion: '3.3.2',
+  currentVersion: '3.4.0',
   status: 'idle',
   isDesktop: true
 };
@@ -102,7 +103,8 @@ async function handleBoot(msg: BootMessage): Promise<void> {
       setDesktopPrefs: (patch: Partial<DesktopPreferences>) =>
         callMain<DesktopPreferences>('set-desktop-prefs', patch),
       exportPdf: (html: string, suggestedFilename: string) =>
-        callMain<{ saved: boolean; path?: string }>('export-pdf', { html, suggestedFilename })
+        callMain<{ saved: boolean; path?: string }>('export-pdf', { html, suggestedFilename }),
+      openLogsFolder: () => callMain<boolean>('open-logs-folder')
     }
   };
 
@@ -204,6 +206,13 @@ port.on('message', (event) => {
       repoPath: msg.repoPath,
       target: msg.target,
       mode: msg.mode
+    });
+  } else if (msg.type === 'record_flight') {
+    getFlightRecorder().record({
+      level: msg.level ?? 'info',
+      source: msg.source ?? 'ipc',
+      event: msg.event,
+      message: msg.message
     });
   } else if (msg.type === 'report_crash') {
     if (serverInstance) {

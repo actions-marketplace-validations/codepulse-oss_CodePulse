@@ -418,3 +418,184 @@ export async function runCrossFileTaintTracker(options: TaintTrackOptions): Prom
 
   return findings;
 }
+
+export type PiiEntityKind = 'EMAIL' | 'PHONE' | 'NATIONAL_ID' | 'PAYMENT_CARD' | 'IP_ADDRESS' | 'HEALTH_PHI';
+
+export interface RopaFlowEdge {
+  sourceFile: string;
+  piiClass: PiiEntityKind;
+  variable: string;
+  sinkType: 'logger' | 'sentry' | 'localStorage' | 'url_query' | 'webhook';
+  line: number;
+  regulations: string[];
+}
+
+export interface RopaDataFlowResult {
+  findings: ReviewFinding[];
+  edges: RopaFlowEdge[];
+  sankey: {
+    nodes: Array<{ name: string; category: 'source' | 'pii' | 'sink' }>;
+    links: Array<{ source: string; target: string; value: number }>;
+  };
+}
+
+const PII_CLASSIFIERS: Array<{ kind: PiiEntityKind; varRe: RegExp; regs: string[] }> = [
+  { kind: 'NATIONAL_ID', varRe: /\b(?:ssn|socialSecurity|nationalId|national_id|iqama|passportNumber|taxId)\b/i, regs: ['GDPR Art. 9', 'Saudi PDPL Art. 11', 'CCPA'] },
+  { kind: 'PAYMENT_CARD', varRe: /\b(?:cardNumber|card_number|pan|cvv|iban|bankAccount|routingNumber)\b/i, regs: ['PCI-DSS Req 3', 'GDPR Art. 32', 'Saudi PDPL'] },
+  { kind: 'HEALTH_PHI', varRe: /\b(?:diagnosis|medicalRecord|patientId|patientName|healthStatus|prescription)\b/i, regs: ['HIPAA §164.312', 'GDPR Art. 9', 'Saudi PDPL'] },
+  { kind: 'EMAIL', varRe: /\b(?:userEmail|customerEmail|emailAddress|email)\b/i, regs: ['GDPR Art. 5', 'Saudi PDPL', 'CCPA'] },
+  { kind: 'PHONE', varRe: /\b(?:phoneNumber|phone_number|mobileNumber|phone)\b/i, regs: ['GDPR Art. 5', 'Saudi PDPL', 'CCPA'] },
+  { kind: 'IP_ADDRESS', varRe: /\b(?:clientIp|remoteAddress|ipAddress|xForwardedFor)\b/i, regs: ['GDPR Art. 4', 'ePrivacy', 'Saudi PDPL'] }
+];
+
+const PII_UNSAFE_SINKS: Array<{
+  type: RopaFlowEdge['sinkType'];
+  sinkRe: RegExp;
+  severity: FindingSeverity;
+  recommendation: string;
+}> = [
+  {
+    type: 'logger',
+    sinkRe: /\b(?:console\.(?:log|info|warn|error|debug)|logger\.(?:info|warn|error|debug))\s*\(/i,
+    severity: 'high',
+    recommendation: 'Redact/hash PII fields via `redactSecrets()` or structured field allowlists before logging.'
+  },
+  {
+    type: 'sentry',
+    sinkRe: /\bSentry\.(?:captureException|captureMessage|setUser|setContext|withScope)\s*\(/i,
+    severity: 'high',
+    recommendation: 'Enable `sendDefaultPii: false` and scrub PII fields inside `beforeSend` before telemetry upload.'
+  },
+  {
+    type: 'localStorage',
+    sinkRe: /\b(?:localStorage|sessionStorage)\.setItem\s*\(/i,
+    severity: 'medium',
+    recommendation: 'Avoid persisting plaintext PII/PCI inside browser Web Storage exposed to XSS; keep sensitive attributes server-side.'
+  },
+  {
+    type: 'url_query',
+    sinkRe: /\b(?:URLSearchParams|window\.location|router\.push|redirect)\b.*\?/i,
+    severity: 'high',
+    recommendation: 'Move PII parameters from query strings (leaked via browser history, Referer & proxy logs) into POST request bodies.'
+  },
+  {
+    type: 'webhook',
+    sinkRe: /\b(?:fetch|axios\.post|webhook)\s*\(/i,
+    severity: 'medium',
+    recommendation: 'Verify Data Processing Agreement (DPA) & field minimization before forwarding PII to third-party webhooks.'
+  }
+];
+
+/**
+ * Privacy Engineering & Live PII Data-Flow / Record of Processing Activities (RoPA) (`B14`):
+ * Traces PII entity classes from ingestion points into unsafe sinks, emitting structured
+ * ECharts Sankey data + GDPR / Saudi PDPL / CCPA / ePrivacy findings.
+ */
+export async function buildRopaDataFlowMap(options: {
+  repoPath: string;
+  files: string[];
+}): Promise<RopaDataFlowResult> {
+  const safeRoot = resolveSafeDirectory(options.repoPath);
+  const findings: ReviewFinding[] = [];
+  const edges: RopaFlowEdge[] = [];
+  const seen = new Set<string>();
+
+  for (const rel of options.files) {
+    const posix = toPosixPath(rel);
+    if (!/\.(?:ts|tsx|js|jsx|mjs|py|go)$/i.test(posix)) continue;
+    if (/(?:^|\/)(?:__tests__|tests?|spec|e2e|benchmarks?)\/|\.(?:test|spec|min|d)\./i.test(posix)) continue;
+    let content = '';
+    try {
+      const abs = safeResolveInside(safeRoot, posix);
+      const st = await fs.stat(abs);
+      if (!st.isFile() || st.size === 0 || st.size > 350_000) continue;
+      content = await fs.readFile(abs, 'utf8');
+    } catch {
+      continue;
+    }
+
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? '';
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('*')) continue;
+
+      for (const sink of PII_UNSAFE_SINKS) {
+        if (!sink.sinkRe.test(line)) continue;
+        if (/(?:redact|maskSecrets|hashPii|sha256|sanitized)/i.test(line)) continue;
+
+        for (const cls of PII_CLASSIFIERS) {
+          const m = cls.varRe.exec(line);
+          if (!m?.[0]) continue;
+          const varName = m[0];
+          const key = `${posix}:${i + 1}:${cls.kind}:${sink.type}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          edges.push({
+            sourceFile: posix,
+            piiClass: cls.kind,
+            variable: varName,
+            sinkType: sink.type,
+            line: i + 1,
+            regulations: cls.regs
+          });
+
+          findings.push({
+            id: `pii-${crypto.createHash('sha1').update(key).digest('hex').slice(0, 10)}`,
+            severity: sink.severity,
+            tier: mapSeverityToTier(sink.severity),
+            confidence: 0.89,
+            category: 'security',
+            title: `[RoPA PII Flow] Unmasked ${cls.kind} ("${varName}") reaches ${sink.type} sink`,
+            body: `Privacy data-flow tracer observed \`${varName}\` (${cls.kind}) reaching \`${sink.type}\` at \`${posix}:${i + 1}\` without redaction.\n\nApplicable regulations: ${cls.regs.join(', ')}.`,
+            file: posix,
+            line_start: i + 1,
+            line_end: i + 1,
+            source: 'ast',
+            rule_id: `CP-PII-${cls.kind}`,
+            cwe: 'CWE-359',
+            compliance_tags: cls.regs,
+            blast_radius: { risk_score: sink.severity === 'high' ? 80 : 58, direct_callers: [], affected_tests: [], impacted_files: [posix] },
+            recommendation: sink.recommendation,
+            evidence: maskSecrets(trimmed.slice(0, 180)),
+            status: 'open'
+          });
+        }
+      }
+    }
+  }
+
+  const nodeMap = new Map<string, { name: string; category: 'source' | 'pii' | 'sink' }>();
+  const linkCounts = new Map<string, { source: string; target: string; value: number }>();
+
+  const addNode = (name: string, category: 'source' | 'pii' | 'sink') => {
+    if (!nodeMap.has(name)) nodeMap.set(name, { name, category });
+  };
+  const addLink = (source: string, target: string) => {
+    const k = `${source}-->${target}`;
+    const existing = linkCounts.get(k);
+    if (existing) existing.value++;
+    else linkCounts.set(k, { source, target, value: 1 });
+  };
+
+  for (const e of edges) {
+    const srcLabel = `File: ${e.sourceFile}`;
+    const piiLabel = `PII: ${e.piiClass}`;
+    const sinkLabel = `Sink: ${e.sinkType}`;
+    addNode(srcLabel, 'source');
+    addNode(piiLabel, 'pii');
+    addNode(sinkLabel, 'sink');
+    addLink(srcLabel, piiLabel);
+    addLink(piiLabel, sinkLabel);
+  }
+
+  return {
+    findings,
+    edges,
+    sankey: {
+      nodes: Array.from(nodeMap.values()),
+      links: Array.from(linkCounts.values())
+    }
+  };
+}

@@ -4,6 +4,7 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { maskSecrets, trimTrailingSlashes } from '../utils/platform.js';
+import { getFlightRecorder } from './flight-recorder.js';
 
 const MAX_CRASH_LOG_BYTES = 2 * 1024 * 1024; // 2 MB
 
@@ -84,6 +85,13 @@ export async function writeLocalCrashLog(input: {
   );
   const summary = sanitizeCrashReport(input.error, input.component);
   const safeDetail = input.detail ? sanitizeCrashText(input.detail) : '';
+  getFlightRecorder().record({
+    level: 'error',
+    source: input.component.includes('desktop') ? 'ipc' : 'system',
+    event: summary.errorCode,
+    message: summary.sanitizedMessage,
+    detail: { ...(safeDetail ? { detail: safeDetail } : {}), fingerprint: summary.errorFingerprint }
+  });
 
   const entry = [
     `[${new Date().toISOString()}] [${summary.errorComponent}] ${summary.errorCode} (${summary.errorFingerprint})`,
@@ -129,6 +137,13 @@ export function writeLocalCrashLogSync(input: {
   );
   const summary = sanitizeCrashReport(input.error, input.component);
   const safeDetail = input.detail ? sanitizeCrashText(input.detail) : '';
+  getFlightRecorder().recordSync({
+    level: 'error',
+    source: input.component.includes('desktop') ? 'ipc' : 'system',
+    event: summary.errorCode,
+    message: summary.sanitizedMessage,
+    detail: { ...(safeDetail ? { detail: safeDetail } : {}), fingerprint: summary.errorFingerprint }
+  });
   const entry = [
     `[${new Date().toISOString()}] [${summary.errorComponent}] ${summary.errorCode} (${summary.errorFingerprint})`,
     `Message: ${summary.sanitizedMessage}`,

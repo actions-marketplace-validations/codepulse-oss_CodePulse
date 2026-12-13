@@ -113,7 +113,7 @@ export async function generateScorecardPng(options: ScorecardPngOptions): Promis
             [
               el(
                 { fontSize: 21, color: '#60a5fa', fontWeight: 700, direction: isAr ? 'rtl' : 'ltr' },
-                isAr ? 'تقرير الأمان والجودة · CodePulse v3.3.2' : 'CODEPULSE v3.3.2 SECURITY SCORECARD'
+                isAr ? 'تقرير الأمان والجودة · CodePulse v3.4.0' : 'CODEPULSE v3.4.0 SECURITY SCORECARD'
               ),
               el(
                 { fontSize: 38, fontWeight: 700, color: '#ffffff', direction: isAr ? 'rtl' : 'ltr' },
@@ -624,7 +624,7 @@ export async function generateComplianceEvidenceZip(options: {
   files['manifest.sha256.json'] = strToU8(
     JSON.stringify(
       {
-        generator: 'CodePulse v3.3.2',
+        generator: 'CodePulse v3.4.0',
         repoName: options.repoName,
         generatedAt: new Date().toISOString(),
         files: hashes

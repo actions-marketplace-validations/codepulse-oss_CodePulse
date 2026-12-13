@@ -1,13 +1,27 @@
 import { FileTree } from '@pierre/trees';
 import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from '@tanstack/virtual-core';
 import { api, showToast, withButtonLoading } from './api';
+import { getCoveragePriorityMeta, renderFindingsTableView } from './components/findings-table';
 import { renderInlinePatchPreview } from './diff-viewer';
+import { cockpitBus } from './event-bus';
 import { escapeHtml, state, t, type FindingItem } from './types';
 
 const MAX_ITEMS_PER_GROUP_WINDOW = 60;
 const groupRenderLimits = new Map<string, number>();
 let activeVirtualizer: Virtualizer<HTMLElement, Element> | null = null;
 let activeQuickChip: 'all' | 'blockers' | 'corroborated' | 'autofixable' | 'verified_fixed' = 'all';
+let findingsLayoutMode: 'list' | 'table' = 'list';
+
+export function setFindingsLayoutMode(mode: 'list' | 'table'): void {
+  findingsLayoutMode = mode;
+  const btnList = document.getElementById('findingsViewListBtn');
+  const btnTable = document.getElementById('findingsViewTableBtn');
+  btnList?.classList.toggle('btn-primary', mode === 'list');
+  btnList?.classList.toggle('btn-ghost', mode !== 'list');
+  btnTable?.classList.toggle('btn-primary', mode === 'table');
+  btnTable?.classList.toggle('btn-ghost', mode !== 'table');
+  void renderSelectedJob();
+}
 
 export function syncBulkSelectionBar(): void {
   const bar = document.getElementById('bulkSelectionBar');
@@ -283,6 +297,7 @@ export async function renderSelectedJob(): Promise<void> {
   state.visibleFindingIds = visible.map((f) => f.id);
   syncBulkSelectionBar();
   if (state.activeFindingIndex >= state.visibleFindingIds.length) state.activeFindingIndex = 0;
+  cockpitBus.emit('findings:updated', { jobId: job.id, count: visible.length });
 
   if (countLabel) countLabel.textContent = `${visible.length} / ${out.findings.length} shown`;
 
@@ -328,9 +343,9 @@ export async function renderSelectedJob(): Promise<void> {
         </details>`
       : '';
   const modelPills = [
-    pm?.discoveryModel ? `<span class="pill pill-muted mono" data-tip="Agent-1 primary reviewer model used for this scan">Agent-1: ${escapeHtml(pm.discoveryModel)}</span>` : '',
+    pm?.discoveryModel ? `<span class="pill pill-muted mono" data-tip="Primary reviewer model used for this scan">Primary: ${escapeHtml(pm.discoveryModel)}</span>` : '',
     pm?.verifierModel && pm.verifierModel !== pm.discoveryModel
-      ? `<span class="pill pill-accent mono" data-tip-key="agent2">Agent-2 Verifier: ${escapeHtml(pm.verifierModel)}</span>`
+      ? `<span class="pill pill-accent mono" data-tip-key="agent2">Verifier: ${escapeHtml(pm.verifierModel)}</span>`
       : ''
   ].filter(Boolean).join('');
   const pipelineHtml = pm
@@ -341,7 +356,7 @@ export async function renderSelectedJob(): Promise<void> {
         <span class="pill pill-muted mono" data-tip="Total LLM input + output tokens consumed">Tokens: ${Number(pm.actualTokensUsed || 0).toLocaleString()}</span>
         ${elapsedBannerText ? `<span class="pill pill-muted mono">Duration: ${elapsedBannerText}</span>` : ''}
         ${pm.filesPerMin ? `<span class="pill pill-muted mono">${pm.filesPerMin} files/min</span>` : ''}
-        <span class="pill pill-ok" data-tip-key="agent2">Agent-2 Double-Checked: ${pm.agent2VerifiedCount} · Refuted: ${pm.agent2RefutedCount}</span>
+        <span class="pill pill-ok" data-tip-key="agent2">Verified: ${pm.agent2VerifiedCount} · Refuted: ${pm.agent2RefutedCount}</span>
         ${pm.budgetStoppedEarly ? `<span class="pill pill-warn" data-tip="${escapeHtml(pm.budgetWarning || 'Configured token budget reached')}">Budget Cap Reached Early</span>` : ''}
       </div>${traceDetailsHtml}`
     : '';
@@ -350,10 +365,13 @@ export async function renderSelectedJob(): Promise<void> {
   const prMetricsHtml = prMetrics
     ? `<span class="pill pill-accent" data-tip="Estimated PR review complexity">Effort ${prMetrics.reviewEffortScore || 1}/5 (~${prMetrics.estimatedMinutes || 1}m)</span>${(prMetrics.changeTypes || []).map((ct) => `<span class="pill pill-muted">${escapeHtml(ct)}</span>`).join('')}`
     : '';
+  const partialMsg = (pm as { partialCoverageWarning?: string } | undefined)?.partialCoverageWarning;
   const aiWarningHtml =
-    pm?.lastAiError && pm.totalEligibleFiles > 0 && pm.filesAuditedByAi === 0
-      ? `<div class="ai-zero-warning-banner" style="margin-top:8px;padding:7px 10px;border-radius:7px;border:1px solid var(--amber);background:rgba(245,158,11,0.12);font-size:12px"><strong>AI Warning:</strong> 0/${pm.totalEligibleFiles} eligible file(s) audited by AI — ${escapeHtml(pm.lastAiError)}</div>`
-      : '';
+    partialMsg
+      ? `<div class="ai-zero-warning-banner" style="margin-top:8px;padding:7px 10px;border-radius:7px;border:1px solid var(--amber);background:rgba(245,158,11,0.12);font-size:12px"><strong>Partial AI Coverage:</strong> ${escapeHtml(partialMsg)}</div>`
+      : pm?.lastAiError && pm.totalEligibleFiles > 0 && pm.filesAuditedByAi === 0
+        ? `<div class="ai-zero-warning-banner" style="margin-top:8px;padding:7px 10px;border-radius:7px;border:1px solid var(--amber);background:rgba(245,158,11,0.12);font-size:12px"><strong>AI Warning:</strong> 0/${pm.totalEligibleFiles} eligible file(s) audited by AI — ${escapeHtml(pm.lastAiError)}</div>`
+        : '';
   const prBatchBtnHtml =
     job.prNumber && out.findings.some((f) => f.status !== 'verified_fixed')
       ? `<button class="btn btn-sm btn-secondary" data-tip="Preview & atomically commit AST auto-fixes for PR blockers directly to the PR branch" onclick="openBatchPrAutofixModal('${job.id}', ${job.prNumber}, this)">Auto-Fix PR Blockers</button>`
@@ -383,6 +401,17 @@ export async function renderSelectedJob(): Promise<void> {
     <div class="muted" style="margin-top:6px">${escapeHtml(out.summary)}</div>
     ${aiWarningHtml}
     ${pipelineHtml}`;
+
+  const tableHost = document.getElementById('findingsTableView');
+  if (findingsLayoutMode === 'table' && tableHost) {
+    activeVirtualizer = null;
+    list.classList.add('hidden');
+    tableHost.classList.remove('hidden');
+    renderFindingsTableView(visible, tableHost);
+    return;
+  }
+  list.classList.remove('hidden');
+  if (tableHost) tableHost.classList.add('hidden');
 
   if (visible.length === 0) {
     activeVirtualizer = null;
@@ -527,10 +556,12 @@ export async function renderSelectedJob(): Promise<void> {
             ? `<span class="pill pill-muted mono" data-tip="${escapeHtml(f.archeology.summary)}">${escapeHtml(f.archeology.commitSha)} · ${f.archeology.ageDays}d</span>`
             : '';
           const agent2Tag =
-            f.debate?.resolution_note?.includes('✓ Verified by Agent-2') || f.debate?.status === 'agreed'
-              ? `<span class="pill pill-success" data-tip-key="agent2">Double-Checked by Agent-2</span>`
+            f.debate?.resolution_note?.includes('✓ Verified by Agent-2') ||
+            f.debate?.resolution_note?.includes('✓ Verified by Independent Verifier') ||
+            f.debate?.status === 'agreed'
+              ? `<span class="pill pill-success" data-tip-key="agent2">Independent Verifier Confirmed</span>`
               : f.debate?.status === 'contested'
-                ? `<span class="pill pill-warn" data-tip="${escapeHtml(f.debate?.resolution_note || 'Contested by Agent-2 verifier')}">Contested by Agent-2</span>`
+                ? `<span class="pill pill-warn" data-tip="${escapeHtml(f.debate?.resolution_note || 'Contested by independent verifier')}">Contested by Verifier</span>`
                 : '';
 
           const cveBtn = f.cveId
@@ -554,6 +585,10 @@ export async function renderSelectedJob(): Promise<void> {
           const corrTag = Array.isArray(f.corroborated_by) && f.corroborated_by.length >= 2
             ? `<span class="pill pill-success" data-tip="Confirmed independently by ${escapeHtml(f.corroborated_by.join(', '))}">${f.corroborated_by.length}+ Tools</span>`
             : '';
+          const covMeta = getCoveragePriorityMeta(f);
+          const covTag = covMeta.isUntested
+            ? `<span class="pill ${covMeta.badgeClass}" data-tip="Prioritized because execution coverage is missing or 0%">${escapeHtml(covMeta.label)}</span>`
+            : '';
           const isChecked = state.selectedFindingIds.includes(f.id);
           return `
       <details class="finding-acc sev-${f.severity} ${collapseLow ? 'low-finding-muted' : ''} ${rowIdx === state.activeFindingIndex ? 'kbd-active' : ''}" data-fidx="${rowIdx}" data-fid="${escapeHtml(f.id)}" ${autoExpand ? 'open' : ''}>
@@ -566,7 +601,7 @@ export async function renderSelectedJob(): Promise<void> {
           </div>
           <div class="finding-row-sub">
             <span class="finding-row-loc">${escapeHtml(f.file)}:${f.line_start}</span>
-            ${agent2Tag}${archTag}${reachPill}
+            ${agent2Tag}${covTag}${archTag}${reachPill}
             <span class="pill pill-muted" data-tip-key="confidence">${Math.round(f.confidence * 100)}% conf</span>
             <span class="pill pill-muted" data-tip-key="impact">Impact ${f.blast_radius.risk_score}/100</span>
             <span class="pill pill-muted">${escapeHtml(f.status === 'verified_fixed' ? 'Verified Fixed' : f.status)}</span>
@@ -601,7 +636,7 @@ export async function renderSelectedJob(): Promise<void> {
             <button class="btn btn-sm btn-ghost" onclick="toggleFindingContext('${f.id}', this)">Inspect Source Lines</button>
             <button class="btn btn-sm btn-secondary" onclick="generateTestsForFinding('${escapeHtml(f.file)}', '${f.id}', this)">Generate Tests</button>
             <button class="btn btn-sm btn-secondary" onclick="autofixFinding('${f.id}', this)" data-tip="Attempt an isolated git worktree Auto-Fix">Auto-Fix (Worktree)</button>
-            ${(f.severity === 'critical' || f.severity === 'high') ? `<button class="btn btn-sm btn-secondary" onclick="proveFindingUi('${f.id}', this)" data-i18n="btnProveFix" data-tip="Run Red->Green adversarial proof in an isolated git worktree">Prove &amp; Fix (Red&rarr;Green)</button>` : ''}
+            ${(f.severity === 'critical' || f.severity === 'high') ? `<button class="btn btn-sm btn-secondary" onclick="proveFindingUi('${f.id}', this)" data-i18n="btnProveFix" data-tip="Run Red->Green adversarial proof in an isolated git worktree">Prove &amp; Fix (Red&rarr;Green)</button><button class="btn btn-sm btn-ghost" onclick="proveExploitForFindingUi('${f.id}', this)" data-tip="Prove exploit pre-fix and verify blocked transition post-fix">Prove Exploit</button>` : ''}
             <button class="btn btn-sm btn-ghost" onclick="revalidateAction(['${f.id}'], this)">Revalidate</button>
             <button class="btn btn-sm btn-ghost" onclick="suppressToBaseline('${f.id}', this)">Baseline Suppress</button>
             <button class="btn btn-sm btn-ghost" onclick="dismissFindingToMemory('${f.id}', this)">${escapeHtml(t('btnDismissFalsePositive'))}</button>

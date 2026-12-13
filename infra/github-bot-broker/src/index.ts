@@ -187,7 +187,7 @@ async function ghJsonRequest(
     headers: {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'CodePulse-Bot-Broker/3.3.2',
+      'User-Agent': 'CodePulse-Bot-Broker/3.4.0',
       Authorization: `Bearer ${token}`,
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...((init.headers as Record<string, string>) || {})

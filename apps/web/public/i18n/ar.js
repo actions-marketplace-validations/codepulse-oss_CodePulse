@@ -289,7 +289,7 @@
   "optModeTestSuite": "مجموعة الاختبارات وخريطة المخاطر",
   "lblAuditDepth": "عمق التدقيق",
   "optDepthStandard": "قياسي",
-  "optDepthFortress": "الحصن الشامل (تحليل عميق متعدد المراحل)",
+  "optDepthFortress": "تحليل عميق متعدد المراحل",
   "lblPassiveDast": "DAST السلبي ومكتبات المتصفح",
   "btnSelectiveRetest": "إعادة الاختبار الانتقائية",
   "btnVerifyRuntime": "التحقق من التشغيل والاختبارات",

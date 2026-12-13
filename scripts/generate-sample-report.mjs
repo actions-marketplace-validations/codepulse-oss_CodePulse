@@ -37,12 +37,12 @@ async function main() {
         impacted_files: ['apps/api/routes/team.ts', 'apps/web/src/admin/members.ts']
       },
       recommendation: 'Pin `SET search_path = pg_catalog, public` and enforce caller verification using `auth.uid()`.',
-      evidence: '✓ Verified by Agent-2: SECURITY DEFINER invoked directly via Supabase PostgREST without auth.uid() guard.',
+      evidence: '✓ Verified by Independent Verifier: SECURITY DEFINER invoked directly via Supabase PostgREST without auth.uid() guard.',
       debate: {
         status: 'agreed',
         reviewer_argument: 'Caller controls p_user_id with authenticated grant.',
         skeptic_argument: 'Verified apps/api/routes/team.ts forwards token directly to RPC.',
-        resolution_note: '✓ Verified by Agent-2: Confirmed exploitable cross-tenant escalation.'
+        resolution_note: '✓ Verified by Independent Verifier: Confirmed exploitable cross-tenant escalation.'
       },
       status: 'open'
     },
@@ -126,7 +126,7 @@ async function main() {
       tier: 'Minor',
       confidence: 0.92,
       category: 'architecture',
-      title: '[CP-ARCH-SPLIT] God-module coupling hotspot in legacy-controller.ts (I=0.812)',
+      title: '[CP-ARCH-SPLIT] Monolithic module coupling hotspot in legacy-controller.ts (I=0.812)',
       body: '1,180 lines, Ca=3, Ce=13, Instability I=0.812. Concrete Auto-Split Plan: legacy-controller-routes.ts, legacy-controller-persistence.ts.',
       file: 'src/api/legacy-controller.ts',
       line_start: 1,
@@ -135,7 +135,7 @@ async function main() {
       rule_id: 'CP-ARCH-SPLIT',
       cwe: 'CWE-1061',
       architectureSplitPlan: {
-        reason: 'God-module concentration (1,180 lines, Ca=3, Ce=13, Instability I=0.812).',
+        reason: 'Monolithic module concentration (1,180 lines, Ca=3, Ce=13, Instability I=0.812).',
         instabilityScore: 0.812,
         ca: 3,
         ce: 13,
@@ -174,7 +174,7 @@ async function main() {
     baseRef: 'main',
     output: {
       verdict: 'needs-attention',
-      summary: 'CodePulse v3.3.2 Multi-Pass Deep Audit — 18 unified checks executed across 412 files.',
+      summary: 'CodePulse v3.4.0 Multi-Pass Deep Audit — 18 unified checks executed across 412 files.',
       merge_gate: { passed: false, blockers_count: 2, high_count: 2, reason: '2 critical verified findings open.' },
       findings: sampleFindings,
       next_steps: [
@@ -190,7 +190,7 @@ async function main() {
 
   const html = buildStandaloneHtmlReport({
     kind: 'review',
-    title: 'CodePulse v3.3.2 — Sample Deep Security & Architecture Audit',
+    title: 'CodePulse v3.4.0 — Sample Deep Security & Architecture Audit',
     repoName: 'acme-cloud-commerce (Sample Live Report)',
     verdict: 'needs-attention',
     summary: `Deep Multi-Pass 18-Check Audit Summary · Merge Gate: BLOCKED (2 Critical, 2 High, 2 Medium verified) · Diff Coverage: 86.4% · Receipt ID: ${receipt.receiptId}`,

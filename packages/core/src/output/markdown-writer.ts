@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { buildDataExposureMap } from '../audit/reachability.js';
 import type { ReviewFinding, ReviewOutput } from '../types/review.js';
-import { maskSecrets, safeResolveInside, writeFileAtomic } from '../utils/platform.js';
+import { escapeHtml, maskSecrets, safeResolveInside, writeFileAtomic } from '../utils/platform.js';
 
 export interface MarkdownRenderContext {
   repoName: string;
@@ -175,13 +175,8 @@ export async function saveMarkdownReport(options: {
   return absTarget;
 }
 
-function escapeHtmlSafe(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function renderRowTags(f: ReviewFinding): string {
+  return f.compliance_tags?.length ? `<div class="tags">${escapeHtml(f.compliance_tags.join(' · '))}</div>` : '';
 }
 
 /**
@@ -205,11 +200,11 @@ export function renderExecutiveAuditHtml(
     .slice(0, 120)
     .map(
       (f) => `<tr>
-      <td><span class="sev ${escapeHtmlSafe(f.severity)}">${escapeHtmlSafe(f.severity.toUpperCase())}</span></td>
-      <td><code>${escapeHtmlSafe(maskSecrets(f.file))}:${f.line_start}</code></td>
-      <td>${escapeHtmlSafe(maskSecrets(f.title))}${f.compliance_tags?.length ? `<div class="tags">${escapeHtmlSafe(f.compliance_tags.join(' · '))}</div>` : ''}</td>
-      <td>${escapeHtmlSafe(f.reachability ?? 'internal_callable')}</td>
-      <td>${escapeHtmlSafe(maskSecrets(f.recommendation))}</td>
+      <td><span class="sev ${escapeHtml(f.severity)}">${escapeHtml(f.severity.toUpperCase())}</span></td>
+      <td><code>${escapeHtml(maskSecrets(f.file))}:${f.line_start}</code></td>
+      <td>${escapeHtml(maskSecrets(f.title))}${renderRowTags(f)}</td>
+      <td>${escapeHtml(f.reachability ?? 'internal_callable')}</td>
+      <td>${escapeHtml(maskSecrets(f.recommendation))}</td>
     </tr>`
     )
     .join('\n');
@@ -219,7 +214,7 @@ export function renderExecutiveAuditHtml(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>CodePulse Executive Audit — ${escapeHtmlSafe(context.repoName)}</title>
+<title>CodePulse Executive Audit — ${escapeHtml(context.repoName)}</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; margin: 32px; line-height: 1.45; }
   header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
@@ -246,7 +241,7 @@ export function renderExecutiveAuditHtml(
   <header>
     <div>
       <h1>CodePulse Executive Security &amp; Quality Audit</h1>
-      <div class="meta">Repo: <strong>${escapeHtmlSafe(context.repoName)}</strong> · Mode: ${escapeHtmlSafe(context.mode)} · Target: ${escapeHtmlSafe(context.target)} · Date: ${new Date().toISOString().slice(0, 10)}</div>
+      <div class="meta">Repo: <strong>${escapeHtml(context.repoName)}</strong> · Mode: ${escapeHtml(context.mode)} · Target: ${escapeHtml(context.target)} · Date: ${new Date().toISOString().slice(0, 10)}</div>
     </div>
     <div class="meta">Merge Gate: <strong>${output.merge_gate.passed ? 'PASSED' : 'NEEDS ATTENTION'}</strong></div>
   </header>
@@ -257,8 +252,8 @@ export function renderExecutiveAuditHtml(
     <div class="card"><div class="k">Medium / Low</div><div class="v">${counts.medium + counts.low}</div></div>
     <div class="card"><div class="k">Patch Coverage</div><div class="v">${output.patchCoveragePercent !== undefined ? `${output.patchCoveragePercent}%` : '—'}</div></div>
   </section>
-  <p>${escapeHtmlSafe(maskSecrets(output.summary))}</p>
-  ${context.compliancePacks?.length ? `<p class="meta">Compliance Packs: ${escapeHtmlSafe(context.compliancePacks.join(', '))}</p>` : ''}
+  <p>${escapeHtml(maskSecrets(output.summary))}</p>
+  ${context.compliancePacks?.length ? `<p class="meta">Compliance Packs: ${escapeHtml(context.compliancePacks.join(', '))}</p>` : ''}
   <section class="exposure">
     <strong>Sensitive Data Exposure Map:</strong>
     PII: ${exposureMap.byClass.PII} · PCI: ${exposureMap.byClass.PCI} · PHI: ${exposureMap.byClass.PHI} · CREDENTIAL: ${exposureMap.byClass.CREDENTIAL} · External-Reachable Sensitive Flows: <strong>${exposureMap.externalSensitiveCount}</strong>

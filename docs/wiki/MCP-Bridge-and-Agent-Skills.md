@@ -1,9 +1,9 @@
-# MCP Bridge & Modular Agent Skills (`v3.3.0`)
+# MCP Bridge & Modular Agent Skills (`v3.4.0`)
 
-CodePulse pairs bi-directionally with Antigravity, Claude Code, Codex, Cursor, Windsurf, OpenCode, and Gemini CLI with **full 44-tool REST parity** so coding agents wait cleanly for scan results, run parallel multi-model comparisons, inspect dependency callers, verify tests/runtime, manage rules & repos, fix issues, and revalidate patches until `merge_gate.passed === true`.
+CodePulse pairs bi-directionally with Antigravity, Claude Code, Codex, Cursor, Windsurf, OpenCode, and Gemini CLI with **full 57-tool REST parity & stdio LSP** so coding agents wait cleanly for scan results, run parallel multi-model comparisons, inspect dependency callers, verify tests/runtime, manage rules & repos, fix issues, and revalidate patches until `merge_gate.passed === true`.
 
-## All 44 MCP Tools Exposed
-1. `start_scan` (supports `local_uncommitted`, `branch_diff`, `pr`, `main_full`, `directory`, modes incl. `comprehensive`, `test-suite`, `ultrareview`, and `auditDepth: "standard" | "exhaustive_fortress"`)
+## MCP Tools Exposed (`57` Tools)
+1. `start_scan` (supports `local_uncommitted`, `branch_diff`, `pr`, `main_full`, `directory`, modes incl. `comprehensive`, `test-suite`, `ultrareview`, and `auditDepth: "quick" | "standard" | "deep"`)
 2. `wait_for_scan` (event-driven blocker — zero polling!)
 3. `get_scan_result` (returns verified findings with `file:line`, `blast_radius`, `reachability`, `call_path`, `compliance_tags`, `architectureSplitPlan`, and `patch_suggestion`)
 4. `revalidate_findings` (promotes fixes from `open`/`still_open` -> `verified_fixed`)
@@ -47,6 +47,19 @@ CodePulse pairs bi-directionally with Antigravity, Claude Code, Codex, Cursor, W
 42. `run_terminal_command` (Strict binary allowlist)
 43. `get_rules`
 44. `update_rules`
+45. `preflight_edit_guard`
+46. `verify_agent_patch`
+47. `sync_repo_constitution`
+48. `prove_finding_and_fix`
+49. `analyze_behavioral_diff`
+50. `run_pre_pr_check`
+51. `get_module_brain`
+52. `record_architecture_decision`
+53. `codepulse_cross_layer_audit`
+54. `codepulse_replay_migration`
+55. `codepulse_correlate_incident`
+56. `codepulse_check_constitution`
+57. `codepulse_export_diagnostics`
 
 ## Local Desktop (`--stdio`) vs Docker/Cloud (`/mcp`)
 - **Local Workstation (`npx -y @codepulse-oss/cli install`):**

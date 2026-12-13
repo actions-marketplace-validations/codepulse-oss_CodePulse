@@ -13,6 +13,7 @@ import {
 import { renderRepoPageRankMap, type RankedFileEntry } from '../graph/pagerank-map.js';
 import {
   mapSeverityToTier,
+  isDeepAuditDepth,
   type AstEdgeRecord,
   type AstNodeRecord,
   type AuditDepth,
@@ -25,6 +26,7 @@ import {
 } from '../types/review.js';
 import { maskSecrets, resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
 import { runCommand } from '../utils/process.js';
+import { getFlightRecorder } from '../telemetry/flight-recorder.js';
 
 export interface AgentToolCall {
   tool: string;
@@ -119,7 +121,7 @@ export function chunkFileWithLineWindows(
 }
 
 const SKIP_AI_FILE_RE =
-  /(?:^|\/)(?:node_modules|dist|build|coverage|\.git|\.codepulse|vendor|release|__tests__|tests?|e2e)\/|\.(?:test|spec|min|d)\.[^.]+$|\.(?:wasm|png|jpe?g|gif|webp|ico|woff2?|ttf|eot|pdf|zip|exe|dmg|AppImage|deb|rpm|lock)$|(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/i;
+  /(?:^|\/)(?:node_modules|dist|build|coverage|\.git|\.codepulse|vendor|release|__tests__|tests?|e2e)\/|\.(?:test|spec|min|d)\.[^.]+$|\.(?:wasm|png|jpe?g|gif|webp|ico|svg|woff2?|ttf|eot|pdf|zip|exe|dmg|AppImage|deb|rpm|lock|map|md|mdx|txt|rst|csv|tsv)$|(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|LICENSE(?:\..*)?|CHANGELOG(?:\..*)?)$/i;
 
 export function isEligibleAiSourceFile(filePath: string): boolean {
   const posix = toPosixPath(filePath);
@@ -158,9 +160,10 @@ export function alignBudgetForScanMode(
 ): void {
   if (!aiClient) return;
   const auditDepth = options.auditDepth ?? 'standard';
+  const isDeepDepth = isDeepAuditDepth(auditDepth);
   const est = estimateScanBudget({
     filesCount: Math.max(1, options.filesCount),
-    totalBytes: Math.max(4096, options.filesCount * (auditDepth === 'exhaustive_fortress' ? 6800 : 4200)),
+    totalBytes: Math.max(4096, options.filesCount * (isDeepDepth ? 6800 : auditDepth === 'quick' ? 2600 : 4200)),
     mode: options.mode,
     provider: aiClient.config.provider,
     model: aiClient.config.model,
@@ -168,16 +171,18 @@ export function alignBudgetForScanMode(
     auditDepth
   });
   const isDeepMode =
-    auditDepth === 'exhaustive_fortress' ||
+    isDeepDepth ||
     options.mode === 'comprehensive' ||
     options.mode === 'ultrareview' ||
     options.mode === 'deep';
   const dynamicFloor =
-    auditDepth === 'exhaustive_fortress'
+    isDeepDepth
       ? Math.max(1_000_000, Math.round(est.estimatedTotalTokens * 1.6))
-      : isDeepMode
-        ? Math.max(350_000, Math.round(est.estimatedTotalTokens * 1.35))
-        : Math.max(120_000, Math.round(est.estimatedTotalTokens * 1.15));
+      : auditDepth === 'quick'
+        ? Math.max(60_000, Math.round(est.estimatedTotalTokens * 1.05))
+        : isDeepMode
+          ? Math.max(350_000, Math.round(est.estimatedTotalTokens * 1.35))
+          : Math.max(120_000, Math.round(est.estimatedTotalTokens * 1.15));
   aiClient.budgeter.adjustDynamicJobBudget(dynamicFloor, options.explicitUserCap);
 }
 
@@ -201,16 +206,17 @@ export async function partitionFilesIntoTokenBatches(
   } = {}
 ): Promise<{ batches: SubBatchChunk[]; eligibleFilesCount: number; totalChunks: number }> {
   const auditDepth = options.auditDepth ?? 'standard';
+  const isDeepDepth = isDeepAuditDepth(auditDepth);
   const providerCeiling = options.maxBatchChars ?? (options.provider ? getProviderMaxBatchChars(options.provider, options.model) : 48_000);
   // Reserve 2,300 chars headroom for system directives & JSON format wrapper
   const effectiveCodeBudgetChars = Math.max(2_400, providerCeiling - 2_300);
   const tokenCapFromChars = Math.max(1_800, Math.floor(effectiveCodeBudgetChars / 3.8));
   const targetBatchTokens = Math.min(
     tokenCapFromChars,
-    options.targetBatchTokens ?? (auditDepth === 'exhaustive_fortress' ? 9_500 : 11_500)
+    options.targetBatchTokens ?? (isDeepDepth ? 9_500 : 11_500)
   );
-  const maxFilesPerBatch = options.maxFilesPerBatch ?? (auditDepth === 'exhaustive_fortress' ? 4 : 9);
-  const windowLines = options.windowLines ?? (providerCeiling <= 12_000 ? 110 : auditDepth === 'exhaustive_fortress' ? 250 : 320);
+  const maxFilesPerBatch = options.maxFilesPerBatch ?? (isDeepDepth ? 4 : auditDepth === 'quick' ? 12 : 9);
+  const windowLines = options.windowLines ?? (providerCeiling <= 12_000 ? 110 : isDeepDepth ? 250 : auditDepth === 'quick' ? 180 : 320);
   const overlapLines = options.overlapLines ?? (providerCeiling <= 12_000 ? 12 : 20);
 
   const rankScore = new Map(rankedEntries.map((r) => [toPosixPath(r.file), r.normalizedScore]));
@@ -380,9 +386,10 @@ export async function runGlobalCrossModuleSynthesisPass(options: {
   sliceSummaries: SliceSummaryDigest[];
   candidates: ReviewFinding[];
   blastLookup: (file: string) => BlastRadiusQueryResult | undefined;
+  signal?: AbortSignal;
   onDiagnosticTrace?: (entry: PipelineDiagnosticTraceEntry) => void;
 }): Promise<{ findings: ReviewFinding[]; budgetWarning?: string; stoppedEarly?: boolean }> {
-  const { aiClient, repoPath, repoName, nodes, edges, sliceSummaries, candidates, blastLookup, onDiagnosticTrace } = options;
+  const { aiClient, repoPath, repoName, nodes, edges, sliceSummaries, candidates, blastLookup, signal, onDiagnosticTrace } = options;
   if (!aiClient.isConfigured() || sliceSummaries.length === 0) {
     return { findings: [] };
   }
@@ -430,6 +437,7 @@ Return ONLY valid JSON: { "findings": [ { "severity": "critical|high|medium|low"
         userPrompt: `SUMMARY:\n${JSON.stringify(digestPayload, null, 2)}\n\nPAGERANK MAP:\n${pageRankMap.mapText}\n\nRECENT GIT CHURN:\n${gitHistText}`,
         jsonMode: true,
         temperature: 0.1,
+        signal,
         onDiagnosticTrace: onDiagnosticTrace
           ? (ev) =>
               onDiagnosticTrace({
@@ -488,12 +496,15 @@ Return ONLY valid JSON: { "findings": [ { "severity": "critical|high|medium|low"
   return { findings: out };
 }
 
-export type DiscoveryPersona = '2A_security_concurrency' | '2B_integrity_contracts';
+export type DiscoveryPersona =
+  | '2A_security_concurrency'
+  | '2B_integrity_contracts'
+  | '2A_2B_combined';
 
 /**
- * Execute a Dual-Persona Stage-2 AI discovery pass (`2A` Security/SQL/Race/Taint or
- * `2B` Data-Integrity/Cache/Swallowed-Error/Business-Logic) over a token-budgeted chunk batch
- * with up to 4 read-only AST/SQL/git tool turns.
+ * Execute a Dual-Persona Stage-2 AI discovery pass (`2A` Security/SQL/Race/Taint,
+ * `2B` Data-Integrity/Cache/Swallowed-Error/Business-Logic, or `2A_2B_combined` single-pass)
+ * over a token-budgeted chunk batch with up to 4 read-only AST/SQL/git tool turns.
  */
 export async function runPersonaDiscoveryBatch(options: {
   aiClient: ByokAiClient;
@@ -506,6 +517,7 @@ export async function runPersonaDiscoveryBatch(options: {
   edges: AstEdgeRecord[];
   useAgentTools: boolean;
   maxToolTurns?: number;
+  signal?: AbortSignal;
   blastLookup: (file: string) => BlastRadiusQueryResult | undefined;
   onDiagnosticTrace?: (entry: PipelineDiagnosticTraceEntry) => void;
 }): Promise<{ findings: ReviewFinding[]; auditedFiles: string[] }> {
@@ -520,6 +532,7 @@ export async function runPersonaDiscoveryBatch(options: {
     edges,
     useAgentTools,
     maxToolTurns = 4,
+    signal,
     blastLookup,
     onDiagnosticTrace
   } = options;
@@ -531,7 +544,9 @@ export async function runPersonaDiscoveryBatch(options: {
   const focusDirective =
     persona === '2A_security_concurrency'
       ? 'Hunt ruthlessly for: SECURITY DEFINER RPC/SQL authorization gaps, cross-tenant RLS bypass, race conditions/TOCTOU, IDOR/BOLA, SQL/command/prompt injection, fail-open auth guards, SSRF, and cross-file tainted data flows.'
-      : 'Hunt ruthlessly for: swallowed `{ error }` SDK returns, empty Zod `z.object({})` request schemas, cache poisoning with partial/truncated lists, `.limit(N)` aggregation truncation, non-atomic multi-table writes, currency/negative-quantity precision errors, and migration drift.';
+      : persona === '2B_integrity_contracts'
+        ? 'Hunt ruthlessly for: swallowed `{ error }` SDK returns, empty Zod `z.object({})` request schemas, cache poisoning with partial/truncated lists, `.limit(N)` aggregation truncation, non-atomic multi-table writes, currency/negative-quantity precision errors, and migration drift.'
+        : 'Hunt ruthlessly in ONE combined pass for: (A) Security/Auth/RLS bypass, TOCTOU/race conditions, IDOR/BOLA, SQL/command/prompt injection, fail-open auth, SSRF, cross-file taint; AND (B) Data/Financial integrity, swallowed errors, empty validation schemas, cache poisoning, truncated `.limit(N)` aggregation, non-atomic multi-table writes, migration drift.';
 
   const findings: ReviewFinding[] = [];
   const auditedFiles = new Set<string>();
@@ -551,6 +566,7 @@ Return ONLY valid JSON: { "findings": [ { "severity": "critical|high|medium|low"
       userPrompt: transcript.length > 0 ? `${batchBody}\n\nTOOL_RESULTS:\n${transcript.join('\n')}` : batchBody,
       jsonMode: true,
       temperature: 0.1,
+      signal,
       onDiagnosticTrace: onDiagnosticTrace
         ? (ev) =>
             onDiagnosticTrace({
@@ -629,22 +645,40 @@ export async function runIndependentVerifierStage(options: {
   candidates: ReviewFinding[];
   contextSummary?: string;
   batchSize?: number;
+  useAgentTools?: boolean;
+  skipDeterministicAstOnRateLimit?: boolean;
+  signal?: AbortSignal;
   onDiagnosticTrace?: (entry: PipelineDiagnosticTraceEntry) => void;
 }): Promise<{
   verifiedFindings: ReviewFinding[];
   verifiedCount: number;
   contestedCount: number;
   refutedCount: number;
+  failedBatches: number;
+  verifierError?: string;
   budgetWarning?: string;
   stoppedEarly?: boolean;
 }> {
-  const { aiClient, repoPath, nodes, edges, candidates, contextSummary = '', batchSize = 25, onDiagnosticTrace } = options;
+  const {
+    aiClient,
+    repoPath,
+    nodes,
+    edges,
+    candidates,
+    contextSummary = '',
+    batchSize = 25,
+    useAgentTools = true,
+    skipDeterministicAstOnRateLimit = false,
+    signal,
+    onDiagnosticTrace
+  } = options;
   if (!aiClient.isConfigured() || candidates.length === 0) {
     return {
       verifiedFindings: candidates,
       verifiedCount: 0,
       contestedCount: 0,
-      refutedCount: 0
+      refutedCount: 0,
+      failedBatches: 0
     };
   }
 
@@ -658,9 +692,9 @@ export async function runIndependentVerifierStage(options: {
 
   const verifierSystem = `You are Stage 4 Independent Verifier Agent (Persona B Skeptic).
 Your mission is to independently verify every candidate finding against real source code, AST callers, SQL schemas, and git history.
-You have up to 3 read-only tool turns:
+${useAgentTools ? `You have up to 3 read-only tool turns:
 - To inspect files/callers first: { "tool_calls": [ { "tool": "read_file_lines"|"find_callers"|"get_symbol_definition"|"inspect_db_schema"|"get_git_history", "file": "...", "line_start": 1, "line_end": 65, "symbol": "..." } ], "agreed": [], "contested": [], "refuted_ids": [] }
-- When ready with final proof: return ONLY valid JSON:
+- When ready with final proof: return ONLY valid JSON:` : 'Return ONLY valid JSON with zero prose:'}
 {
   "agreed": [ { "id": "optional_id", "file": "...", "line_start": 1, "title": "...", "severity": "critical|high|medium|low", "confidence": 0.9, "category": "...", "body": "...", "recommendation": "...", "reviewer_argument": "...", "skeptic_argument": "...", "resolution_note": "Verified against file/callers" } ],
   "contested": [ { "id": "optional_id", "file": "...", "line_start": 1, "title": "...", "severity": "medium|low|high|critical", "confidence": 0.65, "category": "...", "body": "...", "recommendation": "...", "reviewer_argument": "...", "skeptic_argument": "...", "resolution_note": "..." } ],
@@ -673,11 +707,35 @@ You have up to 3 read-only tool turns:
   let verifiedCount = 0;
   let contestedCount = 0;
   let refutedCount = 0;
+  let failedBatches = 0;
+  let verifierError: string | undefined;
   let budgetWarning: string | undefined;
   let stoppedEarly = false;
+  const maxTurns = useAgentTools ? 3 : 2;
+  const hasAiCandidates = sortedForVerify.some(
+    (f) => f.source === 'ai' || f.source === 'debate' || f.source === 'ultrareview'
+  );
 
   for (let offset = 0; offset < sortedForVerify.length; offset += effectiveBatchSize) {
+    if (signal?.aborted) {
+      stoppedEarly = true;
+      reconciledAll.push(...sortedForVerify.slice(offset));
+      break;
+    }
+    const batchIdx = Math.floor(offset / effectiveBatchSize) + 1;
     const chunk = sortedForVerify.slice(offset, offset + effectiveBatchSize);
+
+    // On slow rate-limited free endpoints, skip redundant AI verification ONLY for secondary
+    // deterministic SAST/AST batches when AI findings already received verification passes.
+    if (
+      skipDeterministicAstOnRateLimit &&
+      hasAiCandidates &&
+      chunk.every((f) => f.source === 'sast' || f.source === 'ast' || f.source === 'hybrid')
+    ) {
+      reconciledAll.push(...chunk);
+      continue;
+    }
+
     const compactCandidates = chunk.map((f) => ({
       id: f.id,
       severity: f.severity,
@@ -701,29 +759,32 @@ You have up to 3 read-only tool turns:
       refuted_ids?: string[];
       refuted_count?: number;
     } | null = null;
+    let strictJsonRetryUsed = false;
 
     try {
-      for (let turn = 0; turn < 3; turn++) {
+      for (let turn = 0; turn < maxTurns; turn++) {
         const userPrompt = [
-          `CANDIDATE FINDINGS TO VERIFY (Batch ${Math.floor(offset / effectiveBatchSize) + 1}/${Math.ceil(sortedForVerify.length / effectiveBatchSize)}, ${compactCandidates.length} items):`,
+          `CANDIDATE FINDINGS TO VERIFY (Batch ${batchIdx}/${Math.ceil(sortedForVerify.length / effectiveBatchSize)}, ${compactCandidates.length} items):`,
           JSON.stringify(compactCandidates, null, 2),
           contextSummary ? `\nCONTEXT DIGEST:\n${contextSummary.slice(0, 6000)}` : '',
-          transcript.length > 0 ? `\nVERIFIER TOOL OBSERVATIONS:\n${transcript.join('\n\n')}` : ''
+          transcript.length > 0 ? `\nVERIFIER TOOL OBSERVATIONS:\n${transcript.join('\n\n')}` : '',
+          strictJsonRetryUsed ? '\nCRITICAL: Your previous output was not parseable JSON. Reply with ONLY valid JSON matching the schema.' : ''
         ]
           .filter(Boolean)
           .join('\n');
 
         const res = await aiClient.complete({
-          systemPrompt: `${verifierSystem}\n(Agent-2 Turn ${turn + 1}/3)`,
+          systemPrompt: `${verifierSystem}\n(Agent-2 Turn ${turn + 1}/${maxTurns})`,
           userPrompt,
           temperature: 0.1,
           jsonMode: true,
+          signal,
           onDiagnosticTrace: onDiagnosticTrace
             ? (ev) =>
                 onDiagnosticTrace({
                   timestamp: new Date().toISOString(),
                   stage: 5,
-                  batch: Math.floor(offset / effectiveBatchSize) + 1,
+                  batch: batchIdx,
                   fileRange: `${chunk.length} candidate(s)`,
                   provider: ev.provider,
                   model: ev.model,
@@ -743,11 +804,15 @@ You have up to 3 read-only tool turns:
           refuted_count?: number;
         }>(res.text);
 
-        if (parsed?.tool_calls && parsed.tool_calls.length > 0 && turn < 2) {
+        if (useAgentTools && parsed?.tool_calls && parsed.tool_calls.length > 0 && turn < maxTurns - 1) {
           for (const tc of parsed.tool_calls.slice(0, 4)) {
             const out = await executeAgentReadOnlyTool(repoPath, nodes, edges, tc);
             transcript.push(`TOOL(${tc.tool} ${tc.file || tc.symbol || ''}):\n${out.slice(0, 3200)}`);
           }
+          continue;
+        }
+        if (!parsed && !strictJsonRetryUsed && turn < maxTurns - 1) {
+          strictJsonRetryUsed = true;
           continue;
         }
         verdictObj = parsed;
@@ -760,11 +825,49 @@ You have up to 3 read-only tool turns:
         reconciledAll.push(...sortedForVerify.slice(offset));
         break;
       }
+      failedBatches++;
+      verifierError = (err as Error).message.slice(0, 240);
+      getFlightRecorder().record({
+        level: 'warn',
+        source: 'ai',
+        event: 'verifier.batch_error',
+        message: `Stage 5 Agent-2 verifier batch ${batchIdx} failed: ${verifierError}`,
+        detail: { batch: batchIdx, candidates: chunk.length }
+      });
+      onDiagnosticTrace?.({
+        timestamp: new Date().toISOString(),
+        stage: 5,
+        batch: batchIdx,
+        fileRange: `${chunk.length} candidate(s)`,
+        provider: aiClient.config.provider,
+        model: aiClient.config.model,
+        outcome: 'error',
+        detail: verifierError
+      });
       reconciledAll.push(...chunk);
       continue;
     }
 
     if (!verdictObj) {
+      failedBatches++;
+      verifierError = `Agent-2 verifier batch ${batchIdx} returned unparseable JSON`;
+      getFlightRecorder().record({
+        level: 'warn',
+        source: 'ai',
+        event: 'verifier.parse_error',
+        message: verifierError,
+        detail: { batch: batchIdx, candidates: chunk.length }
+      });
+      onDiagnosticTrace?.({
+        timestamp: new Date().toISOString(),
+        stage: 5,
+        batch: batchIdx,
+        fileRange: `${chunk.length} candidate(s)`,
+        provider: aiClient.config.provider,
+        model: aiClient.config.model,
+        outcome: 'error',
+        detail: verifierError
+      });
       reconciledAll.push(...chunk);
       continue;
     }
@@ -873,6 +976,8 @@ You have up to 3 read-only tool turns:
     verifiedCount,
     contestedCount,
     refutedCount,
+    failedBatches,
+    ...(verifierError ? { verifierError } : {}),
     ...(budgetWarning ? { budgetWarning } : {}),
     ...(stoppedEarly ? { stoppedEarly } : {})
   };

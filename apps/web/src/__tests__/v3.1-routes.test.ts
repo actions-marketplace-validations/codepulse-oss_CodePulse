@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { CODEPULSE_MCP_TOOL_COUNT } from '@codepulse-oss/mcp';
 import { createCodePulseServer } from '../server.js';
 
 test('v3.1 API routes: PageRank, Architecture Guard, Hierarchy, SBOM, Snapshot Undo & Live A11y/SEO Audit', async () => {
@@ -89,7 +90,7 @@ test('v3.1 API routes: PageRank, Architecture Guard, Hierarchy, SBOM, Snapshot U
     const mcpHealthRes = await srv.app.inject({ method: 'POST', url: '/api/mcp/health', payload: {} });
     assert.equal(mcpHealthRes.statusCode, 200);
     const mcpHealth = mcpHealthRes.json() as { toolsCount: number };
-    assert.equal(mcpHealth.toolsCount, 44);
+    assert.equal(mcpHealth.toolsCount, CODEPULSE_MCP_TOOL_COUNT);
 
     const liveAudit = await srv.app.inject({
       method: 'POST',

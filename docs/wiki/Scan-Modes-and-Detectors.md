@@ -4,15 +4,15 @@
 
 | Mode | Purpose | AI Tokens | Pipelines Executed |
 | --- | --- | --- | --- |
-| **`comprehensive`** *(Flagship)* | Complete **Full Spectrum Audit** across all 18 phases (incl. `exhaustive_fortress` depth!) | Adaptive (`1M+` Fortress) | Overlapping `[Lnnn]` Line-Window Chunking (zero 10k cutoff) -> Dual-Persona `2A`/`2B` Discovery -> Stage 3 Synthesis -> Chunked Stage-4 Verifier (zero 30 cap) -> Stage 5 Bug Variant Hunter -> Unified Test Suite + SQLite `scan_checkpoints` |
-| **`test-suite`** *(New v3.2.4)* | Automated Test Suite & Untested Risk Map Audit | **0**–Low | Discovers unit/integration suites (`CP-TEST-GAP`), verifies assertions/flakiness, and runs Diff-Aware Selective Retest |
-| **`ultrareview`** *(Agentic)* | Deep autonomous multi-turn verification | Med–High | Up to 5 read-only tool-use turns (`read_file_lines`, `get_symbol_definition`, `find_callers`, `inspect_db_schema`, `get_git_history`) + Agent-2 Verification |
+| **`comprehensive`** *(Deep Multi-Pass)* | Complete **Full Spectrum Audit** (`--depth deep`) | Adaptive (Dynamic Auto) | Overlapping `[Lnnn]` Line-Window Chunking (zero 10k cutoff) -> Two-Pass Discovery -> Cross-Module Synthesis -> Batched Verifier (reserved budget) -> Bug Variant Hunter -> Unified Test Suite + SQLite `scan_checkpoints` |
+| **`test-suite`** | Automated Test Suite & Untested Risk Map Audit | **0**–Low | Discovers unit/integration suites (`CP-TEST-GAP`), verifies assertions/flakiness, and runs Diff-Aware Selective Retest |
+| **`ultrareview`** *(Agentic)* | Deep autonomous multi-turn verification | Med–High | Up to 5 read-only tool-use turns (`read_file_lines`, `get_symbol_definition`, `find_callers`, `inspect_db_schema`, `get_git_history`) + Independent Verification |
 | **`debate`** *(Default PR)* | Balanced precision with false-positive defense | Medium | AST Blast Radius & Reachability + Smart Cohesive Bundles + SAST + Extended Suite + Two-Persona Debate (`Finder` vs. `Skeptic` + Judge) + Position-Drift Validator |
 | **`adversarial`** | Exploits, race conditions & financial edge cases | Med–High | Red-team hostile payload, TOCTOU concurrency, and fail-open passes across caller slices |
 | **`security`** | Deep OWASP, auth, secrets & CVE hunting | Low–Med | SAST + External Semgrep/Gitleaks/tsc + Cross-Layer Contract Radar + OSV CVEs + AI Verification |
 | **`seo-geo`** | Web search & AI visibility audit | 0–Low | Technical SEO (`CP-SEO-*`) + GEO AI Search Visibility (`CP-GEO-*`) + `seoScore` & `geoScore` |
 | **`deep`** | Thorough architectural & cross-module pass | High | Multi-pass AST bundle analysis + Cross-Layer Drift Radar + OSV + Position Validation |
-| **`main_full`** | Whole-repository default branch audit | Scalable | SHA-cached `(AI-audited)` Semantic Feature Slices + Dynamic Sub-Batches + Stage 3 Synthesis + Stage 4 Agent-2 + Pulse Score Trends |
+| **`main_full`** | Whole-repository default branch audit | Scalable | SHA-cached `(AI-audited)` Semantic Feature Slices + Dynamic Sub-Batches + Stage 3 Synthesis + Stage 4 Independent Verifier + Pulse Score Trends |
 | **`fast`** | Instant PR & pre-commit safety gate | **0** | Incremental Tree-sitter AST Blast Radius + Built-in Multi-Language SAST + Team Memory Filter |
 | **`docs`** | Architectural documentation studio | Low | AST-grounded `ARCHITECTURE.md`, `SEQUENCE_FLOW.md`, `API_CATALOG.md`, `DATABASE_ERD.md`, `RBAC_MATRIX.md` + interactive Mermaid diagrams |
 

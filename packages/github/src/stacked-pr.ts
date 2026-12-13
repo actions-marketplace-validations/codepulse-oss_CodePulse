@@ -29,7 +29,24 @@ export function detectStackedPrChains(pulls: PullRequestBranchInfo[]): StackedPr
       ...pr,
       ...(isStacked ? { parentPrNumber: parent!.number } : {}),
       isStacked,
-      incrementalBaseRef: pr.baseRef
+      incrementalBaseRef: isStacked ? parent!.headRef : pr.baseRef
     };
   });
+}
+
+/**
+ * Resolve the effective incremental base ref for a single PR given open sibling PRs.
+ */
+export function resolveStackedPrBase(
+  prNumber: number,
+  pulls: PullRequestBranchInfo[]
+): { baseRef: string; isStacked: boolean; parentPrNumber?: number } | null {
+  const chain = detectStackedPrChains(pulls);
+  const match = chain.find((node) => node.number === prNumber);
+  if (!match) return null;
+  return {
+    baseRef: match.incrementalBaseRef,
+    isStacked: match.isStacked,
+    ...(match.parentPrNumber !== undefined ? { parentPrNumber: match.parentPrNumber } : {})
+  };
 }

@@ -1,8 +1,16 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import * as cdx from '@cyclonedx/cyclonedx-library';
+import { PackageURL } from 'packageurl-js';
+import semver from 'semver';
 import satisfies from 'spdx-satisfies';
 import { toPosixPath } from '../utils/platform.js';
+
+const require = createRequire(import.meta.url);
+const spdxCorrect = require('spdx-correct') as (license: string) => string | null;
+const spdxLicenseIds = new Set<string>(require('spdx-license-ids') as string[]);
 
 const PERMISSIVE_SPDX_ALLOWLIST = [
   'MIT',
@@ -45,13 +53,35 @@ export interface GeneratedSbomResult {
   serializedJson: string;
 }
 
+/**
+ * Normalize raw license strings cleanly into canonical SPDX identifiers using `spdx-correct`
+ * and `spdx-license-ids`.
+ */
+export function normalizeSpdxLicense(rawLicense?: string): string | undefined {
+  const raw = rawLicense?.trim();
+  if (!raw) return undefined;
+  if (spdxLicenseIds.has(raw)) return raw;
+  try {
+    const corrected = spdxCorrect(raw);
+    if (corrected) return corrected;
+  } catch {
+    // Non-standard compound expressions fall back directly to spdx-satisfies / raw
+  }
+  return raw;
+}
+
 function makePurl(ecosystem: SbomComponent['ecosystem'], name: string, version: string): string {
   const cleanVer = version.replace(/^[^0-9A-Za-z]+/, '') || 'unknown';
-  if (ecosystem === 'npm') {
-    const encoded = name.startsWith('@') ? `%40${name.slice(1).replaceAll('@', '%40')}` : name;
-    return `pkg:npm/${encoded}@${cleanVer}`;
+  try {
+    if (ecosystem === 'npm' && name.startsWith('@') && name.includes('/')) {
+      const [ns, pkgName] = name.split('/', 2);
+      return new PackageURL('npm', ns, pkgName!, cleanVer).toString();
+    }
+    return new PackageURL(ecosystem, null, name, cleanVer).toString();
+  } catch {
+    const encoded = ecosystem === 'npm' && name.startsWith('@') ? `%40${name.slice(1)}` : name;
+    return `pkg:${ecosystem}/${encoded}@${cleanVer}`;
   }
-  return `pkg:${ecosystem}/${name}@${cleanVer}`;
 }
 
 async function collectLockComponents(repoPath: string): Promise<{ components: SbomComponent[]; manifests: string[] }> {
@@ -60,10 +90,16 @@ async function collectLockComponents(repoPath: string): Promise<{ components: Sb
   const seenPurls = new Set<string>();
 
   const pushComp = (comp: Omit<SbomComponent, 'purl'>) => {
-    const purl = makePurl(comp.ecosystem, comp.name, comp.version);
+    const normalizedLicense = normalizeSpdxLicense(comp.license);
+    const coercedSemver = semver.valid(comp.version) ?? semver.coerce(comp.version)?.version ?? comp.version;
+    const purl = makePurl(comp.ecosystem, comp.name, coercedSemver);
     if (seenPurls.has(purl)) return;
     seenPurls.add(purl);
-    components.push({ ...comp, purl });
+    components.push({
+      ...comp,
+      ...(normalizedLicense ? { license: normalizedLicense } : {}),
+      purl
+    });
   };
 
   // 1. npm package-lock.json (v2/v3 & v1)
@@ -96,7 +132,6 @@ async function collectLockComponents(repoPath: string): Promise<{ components: Sb
       }
     }
   } catch {
-    // Fallback to root package.json if no lockfile
     try {
       const pkgRaw = await fs.readFile(path.join(repoPath, 'package.json'), 'utf8');
       const pkg = JSON.parse(pkgRaw) as {
@@ -112,7 +147,7 @@ async function collectLockComponents(repoPath: string): Promise<{ components: Sb
     }
   }
 
-  // 2. Python requirements.txt & poetry.lock
+  // 2. Python requirements.txt
   for (const pyFile of ['requirements.txt', 'requirements-dev.txt']) {
     try {
       const raw = await fs.readFile(path.join(repoPath, pyFile), 'utf8');
@@ -129,7 +164,7 @@ async function collectLockComponents(repoPath: string): Promise<{ components: Sb
     }
   }
 
-  // 3. Go go.sum / go.mod
+  // 3. Go go.sum
   try {
     const raw = await fs.readFile(path.join(repoPath, 'go.sum'), 'utf8');
     manifests.push('go.sum');
@@ -165,8 +200,8 @@ async function collectLockComponents(repoPath: string): Promise<{ components: Sb
 }
 
 /**
- * Syft-inspired native Software Bill of Materials (CycloneDX v1.5 or SPDX v2.3) generator
- * directly from repository lockfiles and package manifests.
+ * Syft-inspired native Software Bill of Materials (CycloneDX v1.5 via `@cyclonedx/cyclonedx-library`
+ * or SPDX v2.3) generator directly from repository lockfiles and package manifests.
  */
 export async function generateProjectSbom(options: {
   repoPath: string;
@@ -175,7 +210,7 @@ export async function generateProjectSbom(options: {
 }): Promise<GeneratedSbomResult> {
   const { repoPath, repoName = path.basename(repoPath) || 'workspace', format = 'cyclonedx' } = options;
   const { components, manifests } = await collectLockComponents(repoPath);
-  const timestamp = new Date().toISOString();
+  const timestamp = new Date();
 
   let document: Record<string, unknown>;
   if (format === 'spdx') {
@@ -186,8 +221,8 @@ export async function generateProjectSbom(options: {
       name: `${repoName}-sbom`,
       documentNamespace: `https://github.com/codepulse-oss/CodePulse/spdx/${crypto.randomUUID()}`,
       creationInfo: {
-        created: timestamp,
-        creators: ['Tool: CodePulse-SBOM-Generator-3.2.0']
+        created: timestamp.toISOString(),
+        creators: ['Tool: CodePulse-SBOM-Generator-3.4.0']
       },
       packages: components.map((c, idx) => ({
         name: c.name,
@@ -205,31 +240,53 @@ export async function generateProjectSbom(options: {
       }))
     };
   } else {
-    document = {
-      bomFormat: 'CycloneDX',
-      specVersion: '1.5',
-      serialNumber: `urn:uuid:${crypto.randomUUID()}`,
-      version: 1,
-      metadata: {
-        timestamp,
-        tools: [{ vendor: 'CodePulse', name: 'codepulse-sbom', version: '3.2.0' }],
-        component: {
-          type: 'application',
-          name: repoName
+    const bom = new cdx.Models.Bom();
+    bom.serialNumber = `urn:uuid:${crypto.randomUUID()}`;
+    bom.version = 1;
+    bom.metadata.timestamp = timestamp;
+    bom.metadata.component = new cdx.Models.Component(cdx.Enums.ComponentType.Application, repoName);
+    bom.metadata.tools.components.add(
+      new cdx.Models.Component(cdx.Enums.ComponentType.Application, 'codepulse-sbom', {
+        version: '3.4.0'
+      })
+    );
+
+    for (const c of components) {
+      let parsedPurl: PackageURL | undefined;
+      try {
+        parsedPurl = PackageURL.fromString(c.purl);
+      } catch {
+        parsedPurl = undefined;
+      }
+      const licenses = new cdx.Models.LicenseRepository();
+      if (c.license) {
+        if (spdxLicenseIds.has(c.license)) {
+          licenses.add(new cdx.Models.SpdxLicense(c.license));
+        } else {
+          licenses.add(new cdx.Models.NamedLicense(c.license));
         }
-      },
-      components: components.map((c) => ({
-        type: 'library',
-        name: c.name,
+      }
+      const properties = new cdx.Models.PropertyRepository();
+      properties.add(new cdx.Models.Property('codepulse:ecosystem', c.ecosystem));
+      properties.add(new cdx.Models.Property('codepulse:manifest', c.sourceFile));
+
+      const comp = new cdx.Models.Component(cdx.Enums.ComponentType.Library, c.name, {
         version: c.version,
-        purl: c.purl,
-        ...(c.license ? { licenses: [{ license: { id: c.license } }] } : {}),
-        properties: [
-          { name: 'codepulse:ecosystem', value: c.ecosystem },
-          { name: 'codepulse:manifest', value: c.sourceFile }
-        ]
-      }))
-    };
+        bomRef: c.purl,
+        ...(parsedPurl ? { purl: parsedPurl.toString() } : { purl: c.purl }),
+        ...(licenses.size > 0 ? { licenses } : {}),
+        properties
+      });
+      bom.components.add(comp);
+    }
+
+    const serializer = new cdx.Serialize.JsonSerializer(
+      new cdx.Serialize.JSON.Normalize.Factory(cdx.Spec.Spec1dot5)
+    );
+    document = JSON.parse(serializer.serialize(bom)) as Record<string, unknown>;
+    if (!Array.isArray(document.components)) {
+      document.components = [];
+    }
   }
 
   const licenseBreakdown: Record<string, number> = {};
@@ -237,7 +294,7 @@ export async function generateProjectSbom(options: {
   let rootLic = '';
   try {
     const pkg = JSON.parse(await fs.readFile(path.join(repoPath, 'package.json'), 'utf8')) as { license?: string };
-    rootLic = String(pkg.license || '').trim();
+    rootLic = normalizeSpdxLicense(pkg.license) ?? '';
   } catch {
     // optional package.json
   }

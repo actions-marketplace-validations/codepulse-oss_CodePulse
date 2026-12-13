@@ -1,11 +1,11 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache git
-COPY package.json tsconfig.base.json ./
+COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages ./packages
 COPY apps ./apps
 COPY infra ./infra
-RUN npm install && npm run build
+RUN npm ci && npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
 WORKDIR /app
@@ -16,7 +16,12 @@ ENV CODEPULSE_PORT=4310
 ENV CODEPULSE_DATA_DIR=/data
 ENV CODEPULSE_DB_PATH=/data/codepulse.db
 ENV CODEPULSE_EXPORT_ROOT=/reports
-COPY --from=builder --chown=node:node /app ./
+ENV CODEPULSE_MODELS_DIR=/data/models
+COPY --from=builder --chown=node:node /app/package.json ./package.json
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/packages ./packages
+COPY --from=builder --chown=node:node /app/apps ./apps
+COPY --from=builder --chown=node:node /app/infra ./infra
 USER node
 VOLUME ["/data", "/reports", "/workspace"]
 EXPOSE 4310

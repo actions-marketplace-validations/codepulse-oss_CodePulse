@@ -35,7 +35,7 @@ import { enrichFindingsArcheology } from './archeology.js';
 import { scanSeoAndGeo } from './seo-geo-scanner.js';
 import { runSqlAndRlsAudit } from './sql-rls-auditor.js';
 import { runDataIntegrityScanner } from './data-integrity-scanner.js';
-import { runCrossFileTaintTracker } from './taint-tracker.js';
+import { runCrossFileTaintTracker, buildRopaDataFlowMap } from './taint-tracker.js';
 import { runLlmSecurityScanner } from './llm-security-scanner.js';
 import { runLogicRaceIdorScanner } from './logic-race-idor-scanner.js';
 import { runBugVariantHunter } from './variant-hunter.js';
@@ -51,6 +51,8 @@ import {
 import {
   mapSeverityToTier,
   type AstNodeRecord,
+  isDeepAuditDepth,
+  normalizeAuditDepth,
   type AuditDepth,
   type PipelineDiagnosticTraceEntry,
   type PipelineStageTiming,
@@ -61,7 +63,14 @@ import {
 import { toPosixPath, yieldEventLoop } from '../utils/platform.js';
 import { discoverEligibleProjectFiles } from '../output/context-pack.js';
 import { runParallelDeterministicScanPool } from './scan-pool.js';
-import { buildAndPersistSemanticSlices } from './semantic-slices.js';
+import { buildAndPersistSemanticSlices, isTestSliceFile } from './semantic-slices.js';
+import { getFlightRecorder } from '../telemetry/flight-recorder.js';
+import { runFinOpsAudit } from './finops-scanner.js';
+import { runCicdOptimizerAudit } from './cicd-optimizer.js';
+import { runMobilePlistAndXmlAuditor } from './mobile-plist-auditor.js';
+import { runCssAuditor } from './css-auditor.js';
+import { runSupplyChainTyposquatAudit } from './supply-chain-typosquat.js';
+import { applyCoverageWeightedPriority } from './coverage-priority.js';
 
 export interface MainScanOptions {
   repoId: string;
@@ -118,7 +127,7 @@ export async function scanMainBranch(
     onProgress
   } = options;
   const effectiveMode: ReviewMode = options.mode ?? 'deep';
-  const effectiveForceRescan = forceFullRescan || (effectiveMode === 'comprehensive' && auditDepth !== 'exhaustive_fortress');
+  const effectiveForceRescan = forceFullRescan || (effectiveMode === 'comprehensive' && !isDeepAuditDepth(auditDepth));
   const pipelineStartedAt = Date.now();
   const stageTimings: PipelineStageTiming[] = [];
   const diagnosticTraces: PipelineDiagnosticTraceEntry[] = [];
@@ -281,14 +290,28 @@ export async function scanMainBranch(
   const astEdgesForRepo = db.getAstEdgesForRepo(repoId);
   const rankedFiles = computeWeightedPageRank(nodes, astEdgesForRepo);
 
-  alignBudgetForScanMode(aiClient, {
+  const discoveryClientStage = options.aiClientsByStage?.discovery ?? aiClient;
+  const verifierClientStage = options.aiClientsByStage?.verifier ?? aiClient;
+  const eligibleCountForBudget = files.filter(isEligibleAiSourceFile).length;
+
+  alignBudgetForScanMode(discoveryClientStage, {
     mode: effectiveMode,
     auditDepth,
-    filesCount: files.filter(isEligibleAiSourceFile).length,
+    filesCount: eligibleCountForBudget,
     explicitUserCap: options.explicitUserCap
   });
+  // Reserve ~20% of job token quota specifically for Stage 4/5 Independent Verifier (Agent-2)
+  discoveryClientStage?.budgeter.reserveVerificationQuota(0.2);
+  if (verifierClientStage && verifierClientStage !== discoveryClientStage) {
+    alignBudgetForScanMode(verifierClientStage, {
+      mode: effectiveMode,
+      auditDepth,
+      filesCount: Math.max(1, Math.round(eligibleCountForBudget * 0.25)),
+      explicitUserCap: options.explicitUserCap
+    });
+  }
 
-  onProgress?.(32, 'Running architecture coupling, Auto-Split Plans & i18n parity...');
+  onProgress?.(32, 'Running architecture coupling, FinOps, CI/CD, Mobile/CSS & i18n parity...');
   const archRes = await detectArchitectureLayerViolations({
     repoPath,
     nodes,
@@ -302,6 +325,16 @@ export async function scanMainBranch(
     edges: astEdgesForRepo
   });
   findings.push(...couplingRes.findings);
+
+  const [finOpsRes, cicdFindings, mobFindings, cssFindings, supplyFindings, ropaRes] = await Promise.all([
+    runFinOpsAudit({ repoPath, files }),
+    runCicdOptimizerAudit({ repoPath, files }),
+    runMobilePlistAndXmlAuditor({ repoPath, files }),
+    runCssAuditor({ repoPath, files }),
+    runSupplyChainTyposquatAudit({ repoPath, files }),
+    buildRopaDataFlowMap({ repoPath, files })
+  ]);
+  findings.push(...finOpsRes.findings, ...cicdFindings, ...mobFindings, ...cssFindings, ...supplyFindings, ...ropaRes.findings);
 
   onProgress?.(34, 'Running SQL/RLS, Migration Replay, Env Parity, Constitution & Taint engines...');
   const semanticRes = await resolveSemanticCallEdges({
@@ -338,7 +371,7 @@ export async function scanMainBranch(
   );
 
   let phasesExecuted = 11;
-  if (effectiveMode === 'comprehensive' || auditDepth === 'exhaustive_fortress') {
+  if (effectiveMode === 'comprehensive' || isDeepAuditDepth(auditDepth)) {
     const knipRes = await analyzeDeadCodeAndUnusedDeps(repoPath, nodes, astEdgesForRepo);
     findings.push(...knipRes.findings);
     phasesExecuted++;
@@ -357,6 +390,12 @@ export async function scanMainBranch(
   }
 
   const eligibleAllFiles = files.filter(isEligibleAiSourceFile);
+  let testFilesCount = 0;
+  let nonCodeFilesCount = 0;
+  for (const f of files) {
+    if (isTestSliceFile(f)) testFilesCount++;
+    else if (!isEligibleAiSourceFile(f)) nonCodeFilesCount++;
+  }
   stageTimings.push({
     stage: 1,
     name: 'AST, PageRank & Deterministic SAST Wave',
@@ -371,6 +410,8 @@ export async function scanMainBranch(
   let chunksProcessed = 0;
   let totalChunks = 0;
   let resumedFromCheckpoint = false;
+  let totalBatchesFailed = 0;
+  let slicesPartial = 0;
 
   const existingCheckpoints = new Map<string, ReviewFinding[]>();
   if (resumeCheckpoint) {
@@ -388,7 +429,7 @@ export async function scanMainBranch(
     const sliceWasAiAudited = Boolean(slice.summary?.includes('AI-audited'));
     const canReuseSlice =
       !effectiveForceRescan &&
-      auditDepth !== 'exhaustive_fortress' &&
+      !isDeepAuditDepth(auditDepth) &&
       slice.status === 'completed' &&
       (!aiClient?.isConfigured() || slice.domain === 'tests' || sliceWasAiAudited);
     if (canReuseSlice) {
@@ -436,104 +477,143 @@ export async function scanMainBranch(
 
     // Stage 2 & Stage 3: Overlapping line-window chunked Dual-Persona AI discovery with SQLite Checkpoint/Resume
     const discoveryClient = options.aiClientsByStage?.discovery ?? aiClient;
-    if (discoveryClient?.isConfigured() && slice.files.length > 0 && slice.domain !== 'tests' && !budgetStoppedEarly) {
-      const { batches, totalChunks: sliceChunks } = await partitionFilesIntoTokenBatches(repoPath, slice.files, rankedFiles, {
-        auditDepth,
-        provider: discoveryClient.config.provider,
-        model: discoveryClient.config.model
-      });
-      totalChunks += sliceChunks;
-      const isFortress = auditDepth === 'exhaustive_fortress';
-      const useAgentTools = isFortress || effectiveMode === 'comprehensive' || effectiveMode === 'ultrareview';
-      const runIntegrityPersona = isFortress || effectiveMode === 'comprehensive';
-      if (runIntegrityPersona) ranPersonaB = true;
-      const personas: Array<'2A_security_concurrency' | '2B_integrity_contracts'> = runIntegrityPersona
-        ? ['2A_security_concurrency', '2B_integrity_contracts']
-        : ['2A_security_concurrency'];
+    let sliceBatchesAttempted = 0;
+    let sliceBatchesSucceeded = 0;
+    let sliceBatchesFailed = 0;
+    let sliceBudgetStopped = false;
+    if (discoveryClient?.isConfigured() && slice.files.length > 0 && slice.domain !== 'tests') {
+      if (budgetStoppedEarly) {
+        const hasEligibleFiles = slice.files.some(isEligibleAiSourceFile);
+        if (hasEligibleFiles) sliceBudgetStopped = true;
+      } else {
+        const { batches, totalChunks: sliceChunks } = await partitionFilesIntoTokenBatches(repoPath, slice.files, rankedFiles, {
+          auditDepth,
+          provider: discoveryClient.config.provider,
+          model: discoveryClient.config.model
+        });
+        totalChunks += sliceChunks;
+        const isDeepDepth = isDeepAuditDepth(auditDepth);
+        const isKeylessPollinations =
+          discoveryClient.config.provider === 'pollinations-free' && !discoveryClient.config.apiKey?.trim();
+        // On keyless rate-limited free endpoints, collapse 2A+2B into a single focused pass with
+        // inline tool calls disabled so multi-file slices achieve full AI coverage reliably.
+        const useAgentTools = !isKeylessPollinations && auditDepth !== 'quick' && (isDeepDepth || effectiveMode === 'comprehensive' || effectiveMode === 'ultrareview');
+        const runIntegrityPersona = !isKeylessPollinations && auditDepth !== 'quick' && (isDeepDepth || effectiveMode === 'comprehensive');
+        if (runIntegrityPersona || isKeylessPollinations) ranPersonaB = true;
+        const personas: Array<'2A_security_concurrency' | '2B_integrity_contracts' | '2A_2B_combined'> = isKeylessPollinations
+          ? ['2A_2B_combined']
+          : runIntegrityPersona
+            ? ['2A_security_concurrency', '2B_integrity_contracts']
+            : ['2A_security_concurrency'];
 
-      for (const batch of batches) {
-        if (signal?.aborted) throw new DOMException('Main scan aborted', 'AbortError');
-        for (const persona of personas) {
-          if (persona === '2B_integrity_contracts') {
-            onProgress?.(60 + Math.round(((i + 1) / total) * 16), `[Stage 3/7] Integrity & Contract Persona auditing ${slice.name}...`);
-          }
-          const cpKey = `${slice.domain}:${persona}:b${batch.batchIndex}:${batch.files.map((x) => x.chunkKey || x.file).join(',')}`;
-          const cached = existingCheckpoints.get(cpKey);
-          if (cached) {
-            findings.push(...cached);
-            for (const fEntry of batch.files) auditedAiFiles.add(fEntry.file);
-            chunksProcessed += batch.files.length;
-            pushTrace({
-              timestamp: new Date().toISOString(),
-              stage: persona === '2A_security_concurrency' ? 2 : 3,
-              batch: batch.batchIndex,
-              fileRange: `${batch.files.length} checkpointed chunk(s)`,
-              outcome: 'skipped',
-              detail: 'Reused SQLite checkpoint'
-            });
-            continue;
-          }
-
-          try {
-            const pRes = await runPersonaDiscoveryBatch({
-              aiClient: discoveryClient,
-              persona,
-              sliceDomain: slice.domain,
-              batch,
-              totalBatches: batches.length,
-              repoPath,
-              nodes,
-              edges: astEdgesForRepo,
-              useAgentTools,
-              maxToolTurns: isFortress ? 4 : 3,
-              blastLookup,
-              onDiagnosticTrace: pushTrace
-            });
-            findings.push(...pRes.findings);
-            for (const fPath of pRes.auditedFiles) auditedAiFiles.add(fPath);
-            chunksProcessed += batch.files.length;
-
-            db.upsertScanCheckpoint({
-              repoId,
-              jobId,
-              mode: effectiveMode,
-              auditDepth,
-              chunkKey: cpKey,
-              filePath: batch.files[0]?.file || slice.domain,
-              startLine: batch.files[0]?.startLine ?? 1,
-              endLine: batch.files[batch.files.length - 1]?.endLine ?? 1,
-              findings: pRes.findings,
-              tokensUsed: batch.totalTokens
-            });
-          } catch (err) {
-            if (err instanceof TokenBudgetExceededError) {
-              budgetStoppedEarly = true;
-              budgetWarning = err.message;
-              onProgress?.(78, `Token cap reached cleanly (checkpoint saved): ${err.message}`);
-              break;
+        for (const batch of batches) {
+          if (signal?.aborted) throw new DOMException('Main scan aborted', 'AbortError');
+          for (const persona of personas) {
+            if (persona === '2B_integrity_contracts') {
+              onProgress?.(60 + Math.round(((i + 1) / total) * 16), `[Stage 3/7] Integrity & Contract Persona auditing ${slice.name}...`);
             }
-            pushTrace({
-              timestamp: new Date().toISOString(),
-              stage: persona === '2A_security_concurrency' ? 2 : 3,
-              batch: batch.batchIndex,
-              fileRange: batch.files[0]?.file ?? slice.domain,
-              outcome: 'error',
-              detail: (err as Error).message.slice(0, 180)
-            });
-            lastAiError = (err as Error).message;
-            onProgress?.(76, `Slice ${slice.name} (${persona}) warning: ${(err as Error).message}`);
+            sliceBatchesAttempted++;
+            const cpKey = `${slice.domain}:${persona}:b${batch.batchIndex}:${batch.files.map((x) => x.chunkKey || x.file).join(',')}`;
+            const cached = existingCheckpoints.get(cpKey);
+            if (cached) {
+              findings.push(...cached);
+              for (const fEntry of batch.files) auditedAiFiles.add(fEntry.file);
+              chunksProcessed += batch.files.length;
+              sliceBatchesSucceeded++;
+              pushTrace({
+                timestamp: new Date().toISOString(),
+                stage: persona === '2B_integrity_contracts' ? 3 : 2,
+                batch: batch.batchIndex,
+                fileRange: `${batch.files.length} checkpointed chunk(s)`,
+                outcome: 'skipped',
+                detail: 'Reused SQLite checkpoint'
+              });
+              continue;
+            }
+
+            try {
+              const pRes = await runPersonaDiscoveryBatch({
+                aiClient: discoveryClient,
+                persona,
+                sliceDomain: slice.domain,
+                batch,
+                totalBatches: batches.length,
+                repoPath,
+                nodes,
+                edges: astEdgesForRepo,
+                useAgentTools,
+                maxToolTurns: isDeepDepth ? 4 : 3,
+                signal,
+                blastLookup,
+                onDiagnosticTrace: pushTrace
+              });
+              findings.push(...pRes.findings);
+              for (const fPath of pRes.auditedFiles) auditedAiFiles.add(fPath);
+              chunksProcessed += batch.files.length;
+              sliceBatchesSucceeded++;
+
+              db.upsertScanCheckpoint({
+                repoId,
+                jobId,
+                mode: effectiveMode,
+                auditDepth,
+                chunkKey: cpKey,
+                filePath: batch.files[0]?.file || slice.domain,
+                startLine: batch.files[0]?.startLine ?? 1,
+                endLine: batch.files[batch.files.length - 1]?.endLine ?? 1,
+                findings: pRes.findings,
+                tokensUsed: batch.totalTokens
+              });
+            } catch (err) {
+              if (err instanceof TokenBudgetExceededError) {
+                budgetStoppedEarly = true;
+                sliceBudgetStopped = true;
+                budgetWarning = err.message;
+                onProgress?.(78, `Discovery soft cap reached cleanly (verification quota reserved): ${err.message}`);
+                break;
+              }
+              sliceBatchesFailed++;
+              totalBatchesFailed++;
+              pushTrace({
+                timestamp: new Date().toISOString(),
+                stage: persona === '2B_integrity_contracts' ? 3 : 2,
+                batch: batch.batchIndex,
+                fileRange: batch.files[0]?.file ?? slice.domain,
+                outcome: 'error',
+                detail: (err as Error).message.slice(0, 180)
+              });
+              lastAiError = (err as Error).message;
+              getFlightRecorder().record({
+                level: 'warn',
+                source: 'ai',
+                event: 'slice.batch_error',
+                message: `Slice ${slice.name} (${persona}) batch ${batch.batchIndex} error: ${lastAiError.slice(0, 160)}`,
+                detail: { slice: slice.name, persona, batch: batch.batchIndex }
+              });
+              onProgress?.(76, `Slice ${slice.name} (${persona}) warning: ${(err as Error).message}`);
+            }
           }
+          if (budgetStoppedEarly) break;
         }
-        if (budgetStoppedEarly) break;
       }
     }
 
+    const aiRequiredForSlice = Boolean(discoveryClient?.isConfigured() && slice.domain !== 'tests' && sliceBatchesAttempted > 0);
+    const sliceComplete =
+      !sliceBudgetStopped && sliceBatchesFailed === 0 && (!aiRequiredForSlice || sliceBatchesSucceeded === sliceBatchesAttempted);
+    if (!sliceComplete) {
+      slicesPartial++;
+    }
     db.upsertSlice({
       ...slice,
-      status: 'completed',
-      summary: `Audited ${slice.files.length} file(s)${aiClient?.isConfigured() && slice.domain !== 'tests' ? ' (AI-audited)' : ''}`
+      status: sliceComplete ? 'completed' : 'partial',
+      summary: sliceComplete
+        ? `Audited ${slice.files.length} file(s)${discoveryClient?.isConfigured() && slice.domain !== 'tests' ? ' (AI-audited)' : ''}`
+        : `Partial AI coverage in ${slice.name}: ${sliceBatchesSucceeded}/${Math.max(1, sliceBatchesAttempted)} batch(es) completed`
     });
-    slicesAudited++;
+    if (sliceComplete) {
+      slicesAudited++;
+    }
   }
   const discoveryDurationMs = Date.now() - stage2Start;
   stageTimings.push({
@@ -552,6 +632,7 @@ export async function scanMainBranch(
 
   // Stage 4: Global Cross-Module & Temporal Synthesis Pass (PageRank + Schema + git log --stat + slices)
   const verifierClient = options.aiClientsByStage?.verifier ?? aiClient;
+  verifierClient?.budgeter.unlockReservedVerificationQuota();
   let stagesCompleted = (options.aiClientsByStage?.discovery ?? aiClient)?.isConfigured() ? (ranPersonaB ? 3 : 2) : 1;
   const stage4Start = Date.now();
   if (verifierClient?.isConfigured() && !budgetStoppedEarly) {
@@ -573,6 +654,7 @@ export async function scanMainBranch(
       })),
       candidates: findings,
       blastLookup,
+      signal,
       onDiagnosticTrace: pushTrace
     });
     findings.push(...synthRes.findings);
@@ -623,13 +705,19 @@ export async function scanMainBranch(
   }
 
   // Stage 5: Chunked Independent Tool-Using Verifier Agent (Agent-2 Skeptic)
+  // Always runs using reserved verification budget even if Discovery hit its soft ceiling.
   const stage5Start = Date.now();
   let postVerifyFindings = baselineFiltered.findings;
   let agent2VerifiedCount = 0;
   let agent2ContestedCount = 0;
   let agent2RefutedCount = 0;
-  if (verifierClient?.isConfigured() && !budgetStoppedEarly && postVerifyFindings.length > 0) {
+  let verifierFailedBatches = 0;
+  let verifierError: string | undefined;
+  verifierClient?.budgeter.unlockReservedVerificationQuota();
+  if (verifierClient?.isConfigured() && postVerifyFindings.length > 0) {
     stagesCompleted = 5;
+    const isVerifierKeylessPollinations =
+      verifierClient.config.provider === 'pollinations-free' && !verifierClient.config.apiKey?.trim();
     onProgress?.(90, '[Stage 5/7] Independent Tool-Using Verifier Agent validating all candidates...');
     const verifyRes = await runIndependentVerifierStage({
       aiClient: verifierClient,
@@ -638,6 +726,9 @@ export async function scanMainBranch(
       edges: astEdgesForRepo,
       candidates: postVerifyFindings,
       batchSize: 25,
+      useAgentTools: !isVerifierKeylessPollinations,
+      skipDeterministicAstOnRateLimit: isVerifierKeylessPollinations,
+      signal,
       contextSummary: `Main-branch ${auditDepth} audit (${slices.length} slices, ${auditedAiFiles.size}/${eligibleAllFiles.length} AI-audited files)`,
       onDiagnosticTrace: pushTrace
     });
@@ -645,6 +736,8 @@ export async function scanMainBranch(
     agent2VerifiedCount = verifyRes.verifiedCount;
     agent2ContestedCount = verifyRes.contestedCount;
     agent2RefutedCount = verifyRes.refutedCount;
+    verifierFailedBatches = verifyRes.failedBatches;
+    verifierError = verifyRes.verifierError;
     if (verifyRes.stoppedEarly && verifyRes.budgetWarning) {
       budgetStoppedEarly = true;
       budgetWarning = verifyRes.budgetWarning;
@@ -688,7 +781,7 @@ export async function scanMainBranch(
   // Stage 7: Unified Test Suite Risk Map, Reachability & Git Archeology Finalizer
   const stage7Start = Date.now();
   stagesCompleted = 7;
-  if (effectiveMode === 'comprehensive' || auditDepth === 'exhaustive_fortress') {
+  if (effectiveMode === 'comprehensive' || isDeepAuditDepth(auditDepth)) {
     onProgress?.(96, '[Stage 7/7] Test Suite Risk Map, Reachability & Archeology Finalizer...');
     const tsRes = await runTestSuiteAudit({
       repoPath,
@@ -714,10 +807,11 @@ export async function scanMainBranch(
   }
 
   const reachAnnotated = annotateFindingsReachability(postVerifyFindings, nodes, astEdgesForRepo);
+  const coveragePrioritized = await applyCoverageWeightedPriority(repoPath, reachAnnotated);
   const taggedCompliance =
     activeCompliancePacks.length > 0
-      ? applyCompliancePackTags(reachAnnotated, activeCompliancePacks)
-      : reachAnnotated;
+      ? applyCompliancePackTags(coveragePrioritized.findings, activeCompliancePacks)
+      : coveragePrioritized.findings;
   const validated = isGit ? await enrichFindingsArcheology(repoPath, taggedCompliance) : taggedCompliance;
   phasesExecuted++;
   stageTimings.push({
@@ -736,16 +830,38 @@ export async function scanMainBranch(
   const filesPerMin = Number(((files.length / elapsedMs) * 60_000).toFixed(1));
   const linesPerSec = totalLinesScanned > 0 ? Number(((totalLinesScanned / elapsedMs) * 1000).toFixed(1)) : undefined;
   const actualTokensUsed = aiClient?.budgeter.getUsedTokens() ?? 0;
-  const aiWarningNotice =
-    (options.aiClientsByStage?.discovery ?? aiClient)?.isConfigured() &&
+  const isDiscoveryAiConfigured = Boolean((options.aiClientsByStage?.discovery ?? aiClient)?.isConfigured());
+  const hasPartialCoverage =
+    isDiscoveryAiConfigured &&
     eligibleAllFiles.length > 0 &&
-    auditedAiFiles.size === 0 &&
-    lastAiError
+    (auditedAiFiles.size < eligibleAllFiles.length || totalBatchesFailed > 0 || slicesPartial > 0 || budgetStoppedEarly);
+  const partialCoverageWarning = hasPartialCoverage
+    ? `Partial AI coverage: audited ${auditedAiFiles.size}/${eligibleAllFiles.length} code files (${slicesPartial} partial slice(s), ${totalBatchesFailed} failed batch(es))${lastAiError ? ` — ${lastAiError.slice(0, 140)}` : ''}. Resume scan to complete remaining slices.`
+    : verifierFailedBatches > 0
+      ? `Verifier warning: ${verifierFailedBatches} verification batch(es) failed${verifierError ? ` (${verifierError.slice(0, 120)})` : ''}.`
+      : undefined;
+  if (partialCoverageWarning) {
+    getFlightRecorder().record({
+      level: 'warn',
+      source: 'scan',
+      event: 'scan.partial_coverage',
+      message: partialCoverageWarning,
+      detail: {
+        auditedAiFiles: auditedAiFiles.size,
+        eligibleAllFiles: eligibleAllFiles.length,
+        slicesPartial,
+        totalBatchesFailed,
+        verifierFailedBatches
+      }
+    });
+  }
+  const aiWarningNotice =
+    isDiscoveryAiConfigured && eligibleAllFiles.length > 0 && auditedAiFiles.size === 0 && lastAiError
       ? `AI Warning: 0/${eligibleAllFiles.length} files audited by AI — ${lastAiError.slice(0, 200)}`
-      : '';
+      : partialCoverageWarning ?? '';
   const summary = [
-    `7-Stage ${auditDepth} audit across ${slices.length} slices (${slicesAudited} audited, ${slicesCached} cached; ${auditedAiFiles.size}/${eligibleAllFiles.length} AI-audited files, ${actualTokensUsed.toLocaleString()} tokens, ${(elapsedMs / 1000).toFixed(1)}s).`,
-    `Stage 5 Verifier: ${agent2VerifiedCount} confirmed, ${agent2RefutedCount} refuted. Stage 6 Variants: ${variantsFound}.`,
+    `7-Stage ${isDeepAuditDepth(auditDepth) ? 'Deep Multi-Pass' : normalizeAuditDepth(auditDepth)} audit across ${slices.length} slices (${slicesAudited} completed, ${slicesPartial} partial, ${slicesCached} cached; ${auditedAiFiles.size}/${eligibleAllFiles.length} code, ${testFilesCount} tests, ${nonCodeFilesCount} non-code, ${actualTokensUsed.toLocaleString()} tokens, ${(elapsedMs / 1000).toFixed(1)}s).`,
+    `Stage 5 Verifier: ${agent2VerifiedCount} confirmed, ${agent2RefutedCount} refuted${verifierFailedBatches > 0 ? ` (${verifierFailedBatches} batch error)` : ''}. Stage 6 Variants: ${variantsFound}.`,
     `Found ${validated.length} verified issue(s).`,
     aiWarningNotice,
     budgetWarning ? `Budget Notice: ${budgetWarning}` : ''
@@ -773,6 +889,13 @@ export async function scanMainBranch(
       totalLinesScanned,
       filesPerMin,
       ...(linesPerSec !== undefined ? { linesPerSec } : {}),
+      slicesTotal: slices.length,
+      slicesPartial,
+      verifierFailedBatches,
+      testFilesCount,
+      nonCodeFilesCount,
+      ...(verifierError ? { verifierError: verifierError.slice(0, 240) } : {}),
+      ...(partialCoverageWarning ? { partialCoverageWarning } : {}),
       stageTimings,
       diagnosticTraces,
       ...(budgetStoppedEarly ? { budgetStoppedEarly: true } : {}),

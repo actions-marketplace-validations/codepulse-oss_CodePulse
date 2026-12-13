@@ -20,8 +20,16 @@ export interface SemanticSliceSpec {
   modularity?: number;
 }
 
-function classifySliceDomain(filePath: string): { domain: string; riskWeight: number } {
-  const p = filePath.toLowerCase();
+export function isTestSliceFile(filePath: string): boolean {
+  const p = toPosixPath(filePath).toLowerCase();
+  return /(?:^|\/)(?:__tests__|tests?|e2e|spec)\/|\.(?:test|spec)\.[^.]+$/i.test(p);
+}
+
+export function classifySliceDomain(filePath: string): { domain: string; riskWeight: number } {
+  const p = toPosixPath(filePath).toLowerCase();
+  if (isTestSliceFile(p)) {
+    return { domain: 'tests', riskWeight: 20 };
+  }
   if (/(auth|rbac|session|jwt|oauth|permission|login|acl)/.test(p)) {
     return { domain: 'auth', riskWeight: 90 };
   }
@@ -39,9 +47,6 @@ function classifySliceDomain(filePath: string): { domain: string; riskWeight: nu
   }
   if (/(component|page|app\/|ui\/|\.tsx$|\.jsx$)/.test(p)) {
     return { domain: 'ui', riskWeight: 40 };
-  }
-  if (/(test|spec|__tests__)/.test(p)) {
-    return { domain: 'tests', riskWeight: 20 };
   }
   return { domain: 'core', riskWeight: 60 };
 }

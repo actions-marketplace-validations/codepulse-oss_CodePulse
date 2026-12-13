@@ -18,7 +18,9 @@ export interface CodePulseAppPaths {
 export function resolveCodePulsePaths(): CodePulseAppPaths {
   const osPaths = envPaths('CodePulse', { suffix: '' });
   const envUserDir = process.env.CODEPULSE_USER_DATA_DIR?.trim();
+  const envLogDir = process.env.CODEPULSE_LOG_DIR?.trim();
   const userData = envUserDir ? path.resolve(envUserDir) : osPaths.data;
+  const logs = envLogDir ? path.resolve(envLogDir) : osPaths.log;
   const sigstoreTuf = process.env.CODEPULSE_SIGSTORE_TUF_CACHE?.trim()
     ? path.resolve(process.env.CODEPULSE_SIGSTORE_TUF_CACHE.trim())
     : path.join(envUserDir ? userData : path.join(os.homedir(), '.codepulse'), 'sigstore-tuf');
@@ -27,7 +29,7 @@ export function resolveCodePulsePaths(): CodePulseAppPaths {
     userData,
     config: osPaths.config,
     cache: osPaths.cache,
-    logs: osPaths.log,
+    logs,
     sigstoreTuf
   };
 }

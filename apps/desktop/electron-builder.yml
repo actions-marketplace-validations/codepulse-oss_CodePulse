@@ -12,6 +12,7 @@ asarUnpack:
   - "node_modules/**/*.so"
   - "node_modules/**/*.dylib"
   - "node_modules/**/*.wasm"
+  - "node_modules/**/*.data"
   - "node_modules/**/*.exe"
   - "node_modules/**/wasm/**/*"
   - "node_modules/oxlint/**/*"

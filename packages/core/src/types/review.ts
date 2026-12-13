@@ -146,8 +146,19 @@ export const MergeGateSchema = z.object({
   reason: z.string()
 });
 
-export const AuditDepthSchema = z.enum(['standard', 'exhaustive_fortress']);
+export const AuditDepthSchema = z.enum(['quick', 'standard', 'deep', 'exhaustive_fortress']);
 export type AuditDepth = z.infer<typeof AuditDepthSchema>;
+
+/** Normalize legacy/deprecated depth aliases (`exhaustive_fortress` -> `deep`) cleanly. */
+export function normalizeAuditDepth(depth?: string | null): 'quick' | 'standard' | 'deep' {
+  if (depth === 'quick') return 'quick';
+  if (depth === 'deep' || depth === 'exhaustive_fortress') return 'deep';
+  return 'standard';
+}
+
+export function isDeepAuditDepth(depth?: string | null): boolean {
+  return depth === 'deep' || depth === 'exhaustive_fortress';
+}
 
 export const PipelineStageTimingSchema = z.object({
   stage: z.number().int().min(1).max(7),
@@ -196,6 +207,13 @@ export const PipelineMetricsSchema = z.object({
   discoveryModel: z.string().optional(),
   verifierModel: z.string().optional(),
   lastAiError: z.string().optional(),
+  slicesTotal: z.number().int().min(0).optional(),
+  slicesPartial: z.number().int().min(0).optional(),
+  verifierFailedBatches: z.number().int().min(0).optional(),
+  verifierError: z.string().optional(),
+  partialCoverageWarning: z.string().optional(),
+  testFilesCount: z.number().int().min(0).optional(),
+  nonCodeFilesCount: z.number().int().min(0).optional(),
   prEffectiveScope: z.enum(['incremental_delta', 'full_pr', 'single_commit']).optional(),
   prScopeNote: z.string().optional()
 });

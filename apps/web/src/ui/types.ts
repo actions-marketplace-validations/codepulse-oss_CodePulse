@@ -239,6 +239,14 @@ export const THEMES_CATALOG: ThemeDef[] = [
   { id: 'contrast', label: 'High-Contrast OLED', mode: 'dark', colors: ['#000000', '#0d0d0d', '#3b82f6'] }
 ];
 
+export const LIGHT_THEME_IDS = new Set<string>(
+  THEMES_CATALOG.filter((theme) => theme.mode === 'light').map((theme) => theme.id)
+);
+
+export function isLightThemeId(themeId: string): boolean {
+  return LIGHT_THEME_IDS.has(themeId);
+}
+
 interface I18nBundle {
   DEFAULT_LOCALE: string;
   LOCALE_META: Record<string, { label: string; dir: string }>;

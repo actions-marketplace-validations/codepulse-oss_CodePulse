@@ -17,6 +17,9 @@ import {
   safeResolveInside,
   toPosixPath
 } from '../utils/platform.js';
+import { isLinguistExcludedPath } from '../indexing/linguist-filter.js';
+import { classifySliceDomain, isTestSliceFile } from '../audit/semantic-slices.js';
+import { isEligibleAiSourceFile } from '../review/pipeline-stages.js';
 
 export const DEFAULT_PROJECT_IGNORE_DIRS = new Set([
   ...IGNORED_WALK_DIRS,
@@ -55,6 +58,7 @@ function isExcludedRelPath(rel: string): boolean {
   const base = parts[parts.length - 1]!.toLowerCase();
   if (SKIP_LOCK_BASENAMES.has(base)) return true;
   if (isIgnoredAssetFile(clean)) return true;
+  if (isLinguistExcludedPath(clean)) return true;
   const ext = path.posix.extname(base);
   return SKIP_BINARY_OR_LOCK_EXTS.has(ext);
 }
@@ -146,7 +150,12 @@ async function computeParallelFileStatsBytes(safeRoot: string, files: string[]):
 
 export interface PreFlightEstimate {
   fileCount: number;
+  eligibleCodeFiles: number;
+  testFilesCount: number;
+  nonCodeFilesCount: number;
+  semanticSliceCount: number;
   rawBytes: number;
+  rawCodeBytes: number;
   rawTokens: number;
   astSlicedTokens: number;
   tokenSavingsPercent: number;
@@ -186,17 +195,46 @@ export async function estimateScanPreFlight(options: {
     files = await discoverEligibleProjectFiles(safeRoot, git);
   }
 
-  const rawBytes = await computeParallelFileStatsBytes(safeRoot, files);
-  const rawChars = rawBytes;
+  let testFilesCount = 0;
+  let nonCodeFilesCount = 0;
+  const eligibleCodeFilesList: string[] = [];
+  const domainCounts = new Map<string, number>();
 
-  // For full-repo scans, AST slicing compresses ~65% of boilerplate/non-symbol tokens
-  if (slicedChars === 0 && rawChars > 0) {
-    slicedChars = Math.round(rawChars * 0.35);
+  for (const f of files) {
+    if (isTestSliceFile(f)) {
+      testFilesCount++;
+      domainCounts.set('tests', (domainCounts.get('tests') ?? 0) + 1);
+    } else if (!isEligibleAiSourceFile(f)) {
+      nonCodeFilesCount++;
+      const dom = classifySliceDomain(f).domain;
+      domainCounts.set(dom, (domainCounts.get(dom) ?? 0) + 1);
+    } else {
+      eligibleCodeFilesList.push(f);
+      const dom = classifySliceDomain(f).domain;
+      domainCounts.set(dom, (domainCounts.get(dom) ?? 0) + 1);
+    }
   }
 
-  const rawTokens = files.length === 0 ? 0 : Math.max(1, Math.round(rawChars / 4));
+  let semanticSliceCount = 0;
+  for (const count of domainCounts.values()) {
+    semanticSliceCount += Math.max(1, Math.ceil(count / 45));
+  }
+  if (files.length === 0) semanticSliceCount = 0;
+
+  const [rawBytes, rawCodeBytes] = await Promise.all([
+    computeParallelFileStatsBytes(safeRoot, files),
+    computeParallelFileStatsBytes(safeRoot, eligibleCodeFilesList)
+  ]);
+  const effectiveCodeChars = eligibleCodeFilesList.length > 0 ? rawCodeBytes : rawBytes;
+
+  // For full-repo scans, AST slicing compresses ~65% of boilerplate/non-symbol tokens
+  if (slicedChars === 0 && effectiveCodeChars > 0) {
+    slicedChars = Math.round(effectiveCodeChars * 0.35);
+  }
+
+  const rawTokens = files.length === 0 ? 0 : Math.max(1, Math.round(effectiveCodeChars / 4));
   const astSlicedTokens =
-    files.length === 0 ? 0 : Math.max(1, Math.min(rawTokens, Math.round((slicedChars || rawChars) / 4)));
+    files.length === 0 ? 0 : Math.max(1, Math.min(rawTokens, Math.round((slicedChars || effectiveCodeChars) / 4)));
   const tokenSavingsPercent =
     rawTokens > astSlicedTokens ? Math.round(((rawTokens - astSlicedTokens) / rawTokens) * 100) : 0;
 
@@ -206,7 +244,12 @@ export async function estimateScanPreFlight(options: {
 
   return {
     fileCount: files.length,
+    eligibleCodeFiles: eligibleCodeFilesList.length,
+    testFilesCount,
+    nonCodeFilesCount,
+    semanticSliceCount,
     rawBytes,
+    rawCodeBytes,
     rawTokens,
     astSlicedTokens,
     tokenSavingsPercent,
