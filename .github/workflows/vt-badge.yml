@@ -1,0 +1,85 @@
+name: Refresh VirusTotal Badge
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v3.4.0)"
+        required: false
+        default: "v3.4.0"
+      sha:
+        description: "Optional Setup installer SHA-256 override"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-vt-badge:
+    runs-on: ubuntu-latest
+    env:
+      VT_KEY: ${{ secrets.VT_API_KEY || secrets.VIRUSTOTAL_API_KEY }}
+      TARGET_TAG: ${{ github.event.inputs.tag || 'v3.4.0' }}
+      TARGET_SHA: ${{ github.event.inputs.sha || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Query VirusTotal v3 API & Update Badge
+        shell: bash
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+          (async () => {
+            const vtKey = process.env.VT_KEY || '';
+            const tag = process.env.TARGET_TAG || 'v3.4.0';
+            let sha = (process.env.TARGET_SHA || '').trim();
+            if (!sha) {
+              const readme = fs.readFileSync('README.md', 'utf8');
+              const m = readme.match(/https:\/\/www\.virustotal\.com\/gui\/file\/([a-f0-9]{64})/i);
+              if (m) sha = m[1];
+            }
+            if (!vtKey || !sha) {
+              console.error('Missing VT_KEY or SHA-256');
+              process.exit(1);
+            }
+            const res = await fetch(`https://www.virustotal.com/api/v3/files/${sha}`, {
+              headers: { 'x-apikey': vtKey }
+            });
+            if (!res.ok) {
+              console.error('VT lookup failed:', res.status, await res.text());
+              process.exit(1);
+            }
+            const json = await res.json();
+            const stats = json?.data?.attributes?.last_analysis_stats;
+            if (!stats) {
+              console.error('VT analysis stats missing for SHA:', sha);
+              process.exit(1);
+            }
+            const mal = Number(stats.malicious || 0);
+            const total = mal + Number(stats.undetected || 0) + Number(stats.harmless || 0) + Number(stats.suspicious || 0);
+            const message = `${mal}/${total || 70} clean (${tag})`;
+            const color = mal === 0 ? 'brightgreen' : 'orange';
+            fs.writeFileSync(
+              'docs/badges/virustotal.json',
+              JSON.stringify({ schemaVersion: 1, label: 'VirusTotal Windows', message, color }, null, 2)
+            );
+            console.log('Updated virustotal.json:', { sha, message, color, stats });
+          })();
+          EOF
+
+      - name: Commit Updated Badge
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/badges/virustotal.json
+          if ! git diff --cached --quiet; then
+            git commit -s -m "chore(release): refresh VirusTotal badge result [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "virustotal.json unchanged"
+          fi

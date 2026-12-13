@@ -164,9 +164,11 @@ jobs:
       - run: npm run pack:linux --workspace=apps/desktop
         env:
           USE_SYSTEM_FPM: "true"
-      - name: Stage Linux Packages & CLI Tarball
+      - name: Stage Linux Packages, Air-Gap Bundle & CLI Tarball
         shell: bash
         run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          VER="${TAG#v}"
           mkdir -p dist-linux
           cp apps/desktop/release/*.AppImage dist-linux/ || true
           cp apps/desktop/release/*.deb dist-linux/
@@ -174,6 +176,7 @@ jobs:
           cp apps/desktop/release/*.tar.gz dist-linux/
           cp apps/desktop/release/latest-linux*.yml dist-linux/ || true
           tar -czf dist-linux/codepulse-cli-linux-x64.tar.gz packages/cli/dist scripts/codepulse.ps1
+          node scripts/build-airgap-bundle.mjs --out "dist-linux/CodePulse-AirGap-Bundle-${VER}.zip"
           ls -la dist-linux/
       - uses: actions/upload-artifact@v4
         with:
@@ -262,6 +265,7 @@ jobs:
             release-files/*.deb
             release-files/*.rpm
             release-files/*.tar.gz
+            release-files/CodePulse-AirGap-Bundle-*.zip
             release-files/SHA256SUMS.txt
       - name: Scan Windows Installers via VirusTotal API v3 & Generate Report
         id: vt
