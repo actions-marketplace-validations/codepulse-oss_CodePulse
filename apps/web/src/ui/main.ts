@@ -1,8 +1,9 @@
 import uFuzzy from '@leeoniya/ufuzzy';
 import { api, openExternalDoc, showToast, streamChatSse, subscribeJobSse, withButtonLoading } from './api';
-import { closeFloatingDropdown, isPointInsideActiveDropdown, openFloatingDropdown } from './components/dropdown-portal';
+import { closeFloatingDropdown, openFloatingDropdown } from './components/dropdown-portal';
 import { bindFlightRecorderViewerUi, installFrontendFlightHooks, stopFlightRecorderStream } from './flight-recorder-client';
 import { renderMarkdownAstSafeHtml } from './markdown-renderer';
+import { initGlobalOverlayDismissHandlers, safeConfirmDialog, safePromptDialog, safeShowModal } from './modal-manager';
 import { generateRepoAvatarSvgUri, restoreSavedOklchTheme } from './theme-oklch';
 import {
   animateSurfaceEntrance,
@@ -199,13 +200,15 @@ function renderUpdateState(u: Record<string, unknown> | null): void {
   const progWrap = document.getElementById('updateBannerProgressWrap');
   const progFill = document.getElementById('updateBannerProgressFill');
 
-  const ver = String(u.currentVersion || '3.2.7');
+  const ver = String(u.currentVersion || (state as { appVersion?: string }).appVersion || '3.4.1').replace(/^v/i, '');
   const status = String(u.status || 'idle');
   const latest = String(u.latestVersion || '');
   const loopDetected = Boolean(u.loopDetected);
   const downloadedPath = String(u.downloadedFilePath || '');
   const isPortable = Boolean(u.isPortable);
   if (menuVerEl) menuVerEl.textContent = `v${ver}`;
+  const whatsNewMenuBtn = document.getElementById('menuWhatsNewBtn');
+  if (whatsNewMenuBtn) whatsNewMenuBtn.textContent = `What's New in v${ver}`;
   if (menuHintEl) {
     menuHintEl.textContent =
       status === 'available'
@@ -281,22 +284,25 @@ function renderUpdateState(u: Record<string, unknown> | null): void {
 }
 
 function sanitizeUpdateSummaryText(raw: unknown): string {
-  const txt = String(raw || '')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
+  const input = String(raw || '');
+  let plain = input;
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      const doc = new DOMParser().parseFromString(input, 'text/html');
+      doc.querySelectorAll('script, style').forEach((el) => el.remove());
+      plain = doc.body?.textContent ?? '';
+    } catch {
+      plain = '';
+    }
+  } else {
+    plain = input.replace(/[<>&]/g, ' ');
+  }
+  return plain
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return txt;
 }
 
 function compareSemverClient(a: string, b: string): number {
@@ -310,18 +316,18 @@ function compareSemverClient(a: string, b: string): number {
 }
 
 win.openWhatsNewModal = () => {
-  const curVer = String((state as { appVersion?: string }).appVersion || '3.4.0').replace(/^v/i, '');
+  const curVer = String((state as { appVersion?: string }).appVersion || '3.4.1').replace(/^v/i, '');
   const badge = document.getElementById('whatsNewBadge');
   const span = document.getElementById('whatsNewVerSpan');
   if (badge) badge.textContent = `Just Updated · v${curVer}`;
   if (span) span.textContent = `v${curVer}`;
-  (document.getElementById('whatsNewModal') as HTMLDialogElement | null)?.showModal();
+  safeShowModal('whatsNewModal');
 };
 
 win.dismissWhatsNewModal = async () => {
   const modal = document.getElementById('whatsNewModal') as HTMLDialogElement | null;
   if (modal?.open) modal.close();
-  const ver = String((state as { appVersion?: string }).appVersion || '3.4.0').replace(/^v/i, '');
+  const ver = String((state as { appVersion?: string }).appVersion || '3.4.1').replace(/^v/i, '');
   localStorage.setItem('codepulse_last_launched_version', ver);
   await api('/api/settings', {
     method: 'PUT',
@@ -350,6 +356,10 @@ async function refreshHealth(): Promise<void> {
   if (h.version) {
     const cleanVer = String(h.version).replace(/^v/i, '');
     (state as { appVersion?: string }).appVersion = cleanVer;
+    const menuVerEl = document.getElementById('menuCodePulseVer');
+    if (menuVerEl) menuVerEl.textContent = `v${cleanVer}`;
+    const menuWhatsNewEl = document.getElementById('menuWhatsNewBtn');
+    if (menuWhatsNewEl) menuWhatsNewEl.textContent = `What's New in v${cleanVer}`;
     const updStatusEl = document.getElementById('settingsUpdateStatus');
     if (updStatusEl && /^Current version:/i.test(updStatusEl.textContent || '')) {
       updStatusEl.textContent = `Current version: v${cleanVer}`;
@@ -394,7 +404,7 @@ async function refreshHealth(): Promise<void> {
         const span = document.getElementById('whatsNewVerSpan');
         if (badge) badge.textContent = `Just Updated · v${curVer}`;
         if (span) span.textContent = `v${curVer}`;
-        (document.getElementById('whatsNewModal') as HTMLDialogElement | null)?.showModal();
+        safeShowModal('whatsNewModal');
       } else if (!seenVer) {
         localStorage.setItem('codepulse_last_launched_version', curVer);
         void api('/api/settings', { method: 'PUT', body: JSON.stringify({ lastLaunchedVersion: curVer }) }).catch(() => undefined);
@@ -1344,7 +1354,7 @@ win.openMermaidLightbox = (boxId: string) => {
     cloned.dataset.scale = '1';
     cloned.style.transform = 'scale(1)';
   }
-  modal.showModal();
+  safeShowModal(modal);
 };
 
 win.copyCompressedAiContext = async (btnEl?: HTMLElement | null) => {
@@ -1550,7 +1560,7 @@ document.querySelectorAll<HTMLElement>('#mainTabs .tab').forEach((btn) => {
   btn.onclick = () => win.switchTab(btn.dataset.tab || 'findings');
 });
 
-document.getElementById('addRepoBtn')?.addEventListener('click', () => (document.getElementById('repoModal') as HTMLDialogElement | null)?.showModal());
+document.getElementById('addRepoBtn')?.addEventListener('click', () => void safeShowModal('repoModal'));
 
 const authForm = document.getElementById('authModalForm');
 if (authForm) {
@@ -1581,8 +1591,7 @@ function normalizeSettingsPaneId(rawPane: string): string {
 
 win.openSettingsModal = async (paneName = 'general') => {
   const resolvedPane = normalizeSettingsPaneId(paneName);
-  const modal = document.getElementById('settingsModal') as HTMLDialogElement | null;
-  if (modal && !modal.open) modal.showModal();
+  safeShowModal('settingsModal');
   win.showSettingsPane(resolvedPane);
   await loadSettings();
   if (resolvedPane === 'advanced') await loadTelemetryPreview();
@@ -1619,14 +1628,14 @@ win.checkForUpdatesFromSettings = async (btnEl: HTMLElement | null) => {
       box.textContent =
         st.status === 'available'
           ? `Update v${st.latestVersion} available! ${cleanNotes}`
-          : `Status: ${st.status} (Current v${st.currentVersion || '3.3.1'})`;
+          : `Status: ${st.status} (Current v${st.currentVersion || (state as { appVersion?: string }).appVersion || '3.4.1'})`;
     }
     showToast('info', `Update status: ${st.status}`);
   });
 };
 
 win.openCommandPalette = () => {
-  (document.getElementById('cmdPaletteModal') as HTMLDialogElement).showModal();
+  safeShowModal('cmdPaletteModal', { focusSelector: '#cmdPaletteInput' });
   const inp = document.getElementById('cmdPaletteInput') as HTMLInputElement;
   inp.value = '';
   inp.focus();
@@ -1790,7 +1799,7 @@ win.checkUpdatesFromMenu = async () => {
   if (st.status === 'available') {
     showToast('info', `Update v${st.latestVersion} available!`);
   } else {
-    showToast('ok', `CodePulse v${st.currentVersion || (state as { appVersion?: string }).appVersion || '3.4.0'} is up to date.`);
+    showToast('ok', `CodePulse v${st.currentVersion || (state as { appVersion?: string }).appVersion || '3.4.1'} is up to date.`);
   }
 };
 
@@ -2058,7 +2067,7 @@ win.openCveModal = async (cveId: string) => {
   if (!dlg || !bodyEl) return;
   if (titleEl) titleEl.textContent = `Authoritative CVE Record — ${cveId}`;
   bodyEl.innerHTML = '<div class="muted">Querying CVE.org Official Registry (24h cached)...</div>';
-  dlg.showModal();
+  safeShowModal(dlg);
   try {
     const res = await api<{
       record?: {
@@ -2099,7 +2108,7 @@ win.openCveModal = async (cveId: string) => {
   }
 };
 
-win.openGithubConnectModal = () => (document.getElementById('githubConnectModal') as HTMLDialogElement).showModal();
+win.openGithubConnectModal = () => void safeShowModal('githubConnectModal');
 win.showGhTab = (tabName: string, btn: HTMLElement) => {
   btn.parentElement?.querySelectorAll('.tab').forEach((tEl) => tEl.classList.remove('active'));
   btn.classList.add('active');
@@ -2231,7 +2240,7 @@ win.openOnboardingWizard = (stepIdx = 0) => {
   state.onboardingState.pillDismissed = false;
   win.showWizardStep(stepIdx);
   void loadTelemetryPreview();
-  (document.getElementById('onboardingModal') as HTMLDialogElement).showModal();
+  safeShowModal('onboardingModal');
   if (stepIdx === 3) void win.loadGithubRepos();
 };
 
@@ -2805,9 +2814,10 @@ win.removeRepo = async (repoId: string, btnEl?: HTMLElement | null) => {
 win.selectRepo = async (id: string) => { state.selectedRepoId = id; state.docsCache = null; updateWorkbenchTabBadges(); await Promise.all([refreshRepos(), win.loadOutputRule(), win.loadMemoryRules()]); };
 win.clearCompletedJobs = async (btnEl: HTMLElement | null) => {
   const mustConfirm = (document.getElementById('settingsConfirmClearScans') as HTMLInputElement | null)?.checked !== false;
-  if (mustConfirm && !window.confirm('Clear completed scan history from the sidebar?')) return;
+  if (mustConfirm && !(await safeConfirmDialog('Clear completed scan history from the sidebar?', { title: 'Clear Scan History', confirmText: 'Clear History', danger: true }))) return;
   await withButtonLoading(btnEl, async () => {
     const res = await api('/api/jobs/history', { method: 'DELETE' });
+    if (res.error) return showToast('err', res.error);
     state.fullJobCache = {};
     showToast('info', `Cleared ${res.cleared || 0} completed job(s).`);
     await refreshJobs();
@@ -2893,7 +2903,7 @@ win.openGitUrlModal = (prefillUrl = '') => {
   const inp = document.getElementById('gitUrlInput') as HTMLInputElement | null;
   if (inp && prefillUrl) inp.value = prefillUrl;
   win.previewGitUrlInput();
-  (document.getElementById('gitUrlModal') as HTMLDialogElement | null)?.showModal();
+  safeShowModal('gitUrlModal', { focusSelector: '#gitUrlInput' });
   if (inp) inp.focus();
 };
 
@@ -3045,7 +3055,7 @@ win.openPrFeedbackModal = async (btnEl?: HTMLElement | null) => {
     if (prNumEl) prNumEl.value = job?.prNumber ? String(job.prNumber) : '';
     if (mdEl) mdEl.value = draft.markdown || '';
     if (countEl) countEl.textContent = `${lastPrFeedbackInlineComments.length} inline diff comment(s) prepared · ${draft.selectedCount ?? 0} selected finding(s)`;
-    (document.getElementById('prFeedbackModal') as HTMLDialogElement | null)?.showModal();
+    safeShowModal('prFeedbackModal');
   });
 };
 
@@ -3128,7 +3138,7 @@ win.openContributePrModal = async (btnEl?: HTMLElement | null) => {
       ].join('\n');
     }
 
-    (document.getElementById('contributePrModal') as HTMLDialogElement | null)?.showModal();
+    safeShowModal('contributePrModal');
   });
 };
 
@@ -3181,7 +3191,7 @@ win.showJobDetailsModal = (jobId: string) => {
     title.textContent = `Job Details · ${j.repoName || 'Repository'} (${j.mode})`;
     meta.textContent = `Status: ${j.status.toUpperCase()} · Progress: ${j.progress}% · Target: ${j.target}`;
     body.innerHTML = `<pre class="code-block" style="white-space:pre-wrap">${escapeHtml(j.currentStep || j.summary || 'No extra status message recorded.')}</pre>`;
-    modal.showModal();
+    safeShowModal(modal);
   }
 };
 
@@ -3271,7 +3281,7 @@ win.openBatchPrAutofixModal = async (jobId: string, prNumber: number, btnEl?: HT
   if (statsEl) statsEl.textContent = `Synthesizing & validating AST fixes for PR #${prNumber} inside isolated worktree...`;
   if (diffPre) diffPre.textContent = 'Running worktree auto-fix & validation checks...';
   if (confirmBtn) confirmBtn.disabled = true;
-  modal?.showModal();
+  safeShowModal(modal);
 
   await withButtonLoading(btnEl ?? null, async () => {
     const res = await api<{
@@ -3387,10 +3397,14 @@ win.toggleFindingContext = async (findingId: string, btnEl: HTMLElement | null) 
 };
 
 win.dismissFindingToMemory = async (findingId: string, btnEl: HTMLElement | null) => {
-  const reason = prompt('Reason to teach CodePulse Team Memory (optional):', 'Intentional / mitigated upstream');
+  const reason = await safePromptDialog('Reason to teach CodePulse Team Memory (optional):', 'Intentional / mitigated upstream', {
+    title: 'Teach Team Memory',
+    confirmText: 'Save Rule'
+  });
   if (reason === null) return;
   await withButtonLoading(btnEl, async () => {
-    await api(`/api/findings/${findingId}/ignore`, { method: 'POST', body: JSON.stringify({ reason }) });
+    const res = await api(`/api/findings/${findingId}/ignore`, { method: 'POST', body: JSON.stringify({ reason }) });
+    if (res.error) return showToast('err', res.error);
     if (state.selectedJobId) delete state.fullJobCache[state.selectedJobId];
     showToast('ok', 'Pattern saved to .codepulse/memory.json.');
     await Promise.all([refreshJobs(), win.loadMemoryRules()]);
@@ -3940,11 +3954,15 @@ win.loadRepoGroups = async () => {
 
 win.createRepoGroupPrompt = async (btnEl: HTMLElement | null) => {
   if ((state.repos || []).length < 2) return showToast('info', 'Connect at least 2 repositories first.');
-  const name = prompt('Enter Multi-Repo Group Name (e.g. fullstack-app):', 'fullstack-stack');
+  const name = await safePromptDialog('Enter Multi-Repo Group Name (e.g. fullstack-app):', 'fullstack-stack', {
+    title: 'Create Multi-Repo Group',
+    confirmText: 'Create Group'
+  });
   if (!name?.trim()) return;
   await withButtonLoading(btnEl, async () => {
     const repoIds = state.repos.map((r) => r.id);
-    await api('/api/repos/groups', { method: 'POST', body: JSON.stringify({ name: name.trim(), repoIds }) });
+    const res = await api('/api/repos/groups', { method: 'POST', body: JSON.stringify({ name: name.trim(), repoIds }) });
+    if (res.error) return showToast('err', res.error);
     await win.loadRepoGroups();
     showToast('ok', `Linked ${repoIds.length} repositories under "${name.trim()}".`);
   });
@@ -4325,11 +4343,6 @@ win.openDiagnosticsDrawer = async () => {
     details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 };
-document.addEventListener('click', (ev) => {
-  if (!isPointInsideActiveDropdown(ev.target as HTMLElement | null)) {
-    win.closeAllDropdowns();
-  }
-});
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     win.closeAllDropdowns();
@@ -4391,7 +4404,7 @@ win.openCiMedicModal = () => {
   const prInput = document.getElementById('ciMedicPrNumber') as HTMLInputElement | null;
   const launchPr = (document.getElementById('launchPrSelect') as HTMLSelectElement | null)?.value || '';
   if (prInput && !prInput.value && /^\d+$/.test(launchPr)) prInput.value = launchPr;
-  (document.getElementById('ciMedicModal') as HTMLDialogElement | null)?.showModal();
+  safeShowModal('ciMedicModal');
 };
 
 win.runCiMedicUi = async (btnEl?: HTMLElement | null) => {
@@ -4436,7 +4449,7 @@ async function renderSavedReportPayload(payload: { filename: string; content: st
   if (payload.isPdf) {
     metaEl.textContent = `PDF Document · ${payload.filename}`;
     bodyEl.innerHTML = `<div class="banner"><strong>PDF Document:</strong> ${escapeHtml(payload.filename)}${payload.filePath ? `<div class="muted mono" style="margin-top:6px">${escapeHtml(payload.filePath)}</div>` : ''}</div>`;
-    modal.showModal();
+    safeShowModal(modal);
     return;
   }
 
@@ -4474,7 +4487,7 @@ async function renderSavedReportPayload(payload: { filename: string; content: st
   } else {
     bodyEl.innerHTML = `<pre class="code-block">${escapeHtml(String(payload.content || '').slice(0, 120000))}</pre>`;
   }
-  modal.showModal();
+  safeShowModal(modal);
 }
 
 win.openSavedReportUi = async () => {
@@ -4483,7 +4496,7 @@ win.openSavedReportUi = async () => {
     if (picked) await renderSavedReportPayload(picked);
     return;
   }
-  (document.getElementById('savedReportModal') as HTMLDialogElement | null)?.showModal();
+  safeShowModal('savedReportModal');
 };
 
 win.pickSavedReportFile = () => {
@@ -4880,6 +4893,7 @@ if (localStorage.getItem('codepulse_particles_enabled') === '1') {
   void toggleAmbientParticlesUi(true, state.theme);
 }
 restoreSidebarAccordionFromLocalCache();
+initGlobalOverlayDismissHandlers();
 initCustomSelects();
 initHoverTooltips();
 bindTerminalPromptKeys();

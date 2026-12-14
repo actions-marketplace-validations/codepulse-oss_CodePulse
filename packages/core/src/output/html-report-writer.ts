@@ -1,3 +1,4 @@
+import { parseFragment, serialize, defaultTreeAdapter, type DefaultTreeAdapterTypes } from 'parse5';
 import type { ReviewFinding } from '../types/review.js';
 import { maskSecrets } from '../utils/platform.js';
 
@@ -10,12 +11,28 @@ function escHtml(val: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+const DISALLOWED_SVG_TAGS = new Set(['script', 'foreignobject', 'iframe', 'object', 'embed', 'base', 'link', 'meta', 'style']);
+
+function stripUnsafeSvgAstNodes(node: DefaultTreeAdapterTypes.ChildNode): boolean {
+  if (!defaultTreeAdapter.isElementNode(node)) return true;
+  if (DISALLOWED_SVG_TAGS.has(node.tagName.toLowerCase())) return false;
+  node.attrs = node.attrs.filter((attr) => {
+    const name = attr.name.toLowerCase();
+    if (name.startsWith('on')) return false;
+    if ((name === 'href' || name === 'xlink:href' || name === 'src' || name === 'action' || name === 'formaction') &&
+        /^\s*(?:javascript|vbscript|data)\s*:/i.test(attr.value)) {
+      return false;
+    }
+    return true;
+  });
+  node.childNodes = node.childNodes.filter((child) => stripUnsafeSvgAstNodes(child));
+  return true;
+}
+
 function sanitizeSvgMarkup(rawSvg: string): string {
-  return maskSecrets(rawSvg)
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript\s*:/gi, 'blocked:');
+  const fragment = parseFragment(maskSecrets(rawSvg));
+  fragment.childNodes = fragment.childNodes.filter((child) => stripUnsafeSvgAstNodes(child));
+  return serialize(fragment);
 }
 
 function safeJsonScript(obj: unknown): string {

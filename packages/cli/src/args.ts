@@ -94,9 +94,9 @@ export async function readPackageVersion(): Promise<string> {
   try {
     const raw = await fs.readFile(new URL('../package.json', import.meta.url), 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
-    cachedCliVersion = parsed.version?.trim() || '3.4.0';
+    cachedCliVersion = parsed.version?.trim() || '3.4.1';
   } catch {
-    cachedCliVersion = '3.4.0';
+    cachedCliVersion = '3.4.1';
   }
   return cachedCliVersion;
 }

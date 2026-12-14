@@ -6,6 +6,11 @@ import type { FindingSeverity, NormalizedDiagnostic, ReviewFinding } from '../ty
 import { mapSeverityToTier } from '../types/review.js';
 import { maskSecrets } from '../utils/platform.js';
 import { auditResponseHeadersStructured } from './passive-dast-headers.js';
+import {
+  isBlockedPrivateOrMetadataIp,
+  isExplicitLoopbackHostname,
+  safeFetchWithSsrfPinning
+} from './ssrf-fetch.js';
 
 export interface PassiveDastLibEntry {
   library: string;
@@ -225,8 +230,7 @@ export async function runPassiveDastAndClientLibAudit(options: {
   airGapMode?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<PassiveDastResult> {
-  const host = options.url.hostname.toLowerCase();
-  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const isLoopback = isExplicitLoopbackHostname(options.url.hostname);
   if (options.airGapMode && !isLoopback) {
     return {
       checked: false,
@@ -241,7 +245,7 @@ export async function runPassiveDastAndClientLibAudit(options: {
     };
   }
 
-  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const customFetch = options.fetchImpl;
   const findings: ReviewFinding[] = [];
   const diagnostics: NormalizedDiagnostic[] = [];
   const nucleiRulesMatched: string[] = [];
@@ -350,11 +354,22 @@ export async function runPassiveDastAndClientLibAudit(options: {
     await Promise.all(
       chunk.map(async (rule) => {
         try {
-          const target = `${options.url.origin}${rule.path}`;
-          const r = await fetchFn(target, {
-            method: rule.method ?? 'HEAD',
-            signal: AbortSignal.timeout(2500)
-          });
+          if (!rule.path?.startsWith('/')) return;
+          const targetUrl = new URL(rule.path, options.url.origin);
+          if (targetUrl.origin !== options.url.origin) return;
+          if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') return;
+          if (isBlockedPrivateOrMetadataIp(targetUrl.hostname) && !isLoopback) return;
+          const r = customFetch
+            ? await customFetch(targetUrl.href, {
+                method: rule.method ?? 'HEAD',
+                signal: AbortSignal.timeout(2500)
+              })
+            : await safeFetchWithSsrfPinning(targetUrl.href, {
+                method: rule.method ?? 'HEAD',
+                timeoutMs: 2500,
+                allowExplicitLoopback: isLoopback,
+                airGapMode: options.airGapMode
+              });
           if (r.status !== 200) return;
           const ctype = (r.headers.get('content-type') || '').toLowerCase();
           if (rule.expectNonHtml && ctype.includes('text/html')) return;

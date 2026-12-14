@@ -50,8 +50,12 @@ export async function restorePreFixSnapshot(
   if (!/^snap-[0-9a-f]{12}$/i.test(snapshotId)) {
     throw new Error('Invalid snapshot ID.');
   }
-  const snapDir = path.join(repoPath, '.codepulse', 'snapshots');
-  const snapFile = safeResolveInside(snapDir, `${snapshotId}.json`);
+  const snapDir = path.resolve(repoPath, '.codepulse', 'snapshots');
+  const safeName = `${path.basename(snapshotId)}.json`;
+  const snapFile = path.resolve(snapDir, safeName);
+  if (!snapFile.startsWith(snapDir + path.sep)) {
+    throw new Error('Snapshot path escapes snapshots directory.');
+  }
   const record = JSON.parse(await fs.readFile(snapFile, 'utf8')) as PatchSnapshotRecord;
   const targetAbs = safeResolveInside(repoPath, record.file);
   await writeFileAtomic(targetAbs, record.originalContent, repoPath);

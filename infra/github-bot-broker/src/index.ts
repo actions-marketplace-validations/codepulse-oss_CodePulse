@@ -187,7 +187,7 @@ async function ghJsonRequest(
     headers: {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'CodePulse-Bot-Broker/3.4.0',
+      'User-Agent': 'CodePulse-Bot-Broker/3.4.1',
       Authorization: `Bearer ${token}`,
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...((init.headers as Record<string, string>) || {})
@@ -212,7 +212,8 @@ export async function handleBotBrokerRequest(
 
   const url = new URL(request.url);
   const botSlug = (env.GITHUB_APP_SLUG || 'codepulsebot').replace(/\[bot\]$/i, '');
-  const apiBase = (env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/+$/, '');
+  let apiBase = env.GITHUB_API_BASE || 'https://api.github.com';
+  while (apiBase.endsWith('/')) apiBase = apiBase.slice(0, -1);
 
   if (request.method === 'GET' && url.pathname === '/health') {
     return jsonResponse({

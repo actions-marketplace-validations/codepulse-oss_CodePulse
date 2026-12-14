@@ -187,7 +187,7 @@ export function resolveModuleSpecifierToFile(
     if (specifier.startsWith(rule.prefix) && specifier.endsWith(rule.suffix)) {
       const mid = specifier.slice(rule.prefix.length, specifier.length - rule.suffix.length);
       for (const t of rule.targets) {
-        const replaced = t.replace('*', mid);
+        const replaced = t.replaceAll('*', mid);
         const joined = path.posix.normalize(path.posix.join(aliasCfg.baseUrl, replaced));
         const hit = tryResolveCandidate(joined);
         if (hit) return hit;

@@ -2,7 +2,7 @@
   "name": "codepulse-companion",
   "displayName": "CodePulse — AI Code Review, AST & SAST",
   "description": "Zero-leakage local AI code review, AST blast radius, diff coverage, inline findings diagnostics, unit test generation, and 1-click worktree autofix powered by local CodePulse Cockpit.",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "publisher": "codepulse-oss",
   "license": "AGPL-3.0-only",
   "icon": "icon.png",

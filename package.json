@@ -1,6 +1,6 @@
 {
   "name": "codepulse",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "private": true,
   "description": "Production-grade, self-hostable & Windows-native AI Code Intelligence, Hybrid AST+SAST Review, Full-Repo Audit, Auto-Documentation, Controlled Auto-Fix, and Closed-Loop Agent Verification Platform.",
   "homepage": "https://github.com/codepulse-oss/CodePulse",
@@ -30,7 +30,7 @@
     "benchmark:real": "node --liftoff-only benchmarks/run-real-world-bench.ts",
     "benchmark:tinybench": "node --liftoff-only benchmarks/bench-regression.ts",
     "benchmark:report": "node benchmarks/generate-report.ts",
-    "benchmark:promptfoo": "promptfoo eval -c benchmarks/promptfoo/promptfooconfig.yaml --no-cache",
+    "benchmark:promptfoo": "npx --yes promptfoo@latest eval -c benchmarks/promptfoo/promptfooconfig.yaml --no-cache",
     "check:hygiene": "node scripts/check-copy-hygiene.mjs",
     "airgap:bundle": "node scripts/build-airgap-bundle.mjs",
     "sync:contributors": "node scripts/sync-contributors.mjs",
@@ -40,7 +40,20 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
-    "promptfoo": "^0.127.0",
     "typescript": "^5.8.2"
+  },
+  "overrides": {
+    "@electron/asar": "^4.3.4",
+    "@electron/universal": "^3.0.6",
+    "app-builder-lib": {
+      "minimatch": "^11.0.13",
+      "tar": "^8.1.8"
+    },
+    "cross-spawn": "^7.1.2",
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.13",
+    "rimraf": "^6.1.5",
+    "tar": "^8.1.8",
+    "ws": "^8.23.2"
   }
 }

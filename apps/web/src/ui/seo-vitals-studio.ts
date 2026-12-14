@@ -1,4 +1,5 @@
 import { api, showToast, withButtonLoading } from './api';
+import { safeConfirmDialog } from './modal-manager';
 import { logToRunnerTerminal } from './terminal-runner';
 import { escapeHtml, state } from './types';
 
@@ -448,11 +449,11 @@ export async function writeSeoAssetsToRepoUi(btnEl?: HTMLElement | null): Promis
     return void showToast('err', 'Select a local repository first.');
   }
   const siteUrl = (document.getElementById('seoCodeSiteUrlInput') as HTMLInputElement | null)?.value.trim() || undefined;
-  if (
-    !window.confirm(
-      `Write generated robots.txt, sitemap.xml, llms.txt, and llms-full.txt into the active repository${useSearchOnlyRobotsPreset ? ' (using Search-Allowed / Training-Blocked robots.txt policy)' : ''}?`
-    )
-  ) {
+  const okWrite = await safeConfirmDialog(
+    `Write generated robots.txt, sitemap.xml, llms.txt, and llms-full.txt into the active repository${useSearchOnlyRobotsPreset ? ' (using Search-Allowed / Training-Blocked robots.txt policy)' : ''}?`,
+    { title: 'Write SEO & GEO Assets', confirmText: 'Write Files' }
+  );
+  if (!okWrite) {
     return;
   }
 
@@ -483,8 +484,9 @@ export async function writeSeoAssetsToRepoUi(btnEl?: HTMLElement | null): Promis
     };
 
     if (rawRes.status === 409 && data.errorCode === 'OVERWRITE_CONFIRMATION_REQUIRED') {
-      const okOverwrite = window.confirm(
-        `Existing file(s) found: ${(data.conflicts || []).join(', ')}.\nCodePulse will create a backup snapshot before replacing them. Overwrite now?`
+      const okOverwrite = await safeConfirmDialog(
+        `Existing file(s) found: ${(data.conflicts || []).join(', ')}. CodePulse will create a backup snapshot before replacing them. Overwrite now?`,
+        { title: 'Overwrite Existing Files', confirmText: 'Overwrite', danger: true }
       );
       if (!okOverwrite) return;
       rawRes = await attemptWrite(true);

@@ -22,11 +22,11 @@
             <div id="menuCodePulseDrop" class="dropdown-menu hidden">
               <div class="menu-brand-header">
                 <strong>CodePulse</strong>
-                <span id="menuCodePulseVer" class="menu-ver-tag mono">v3.3.0</span>
+                <span id="menuCodePulseVer" class="menu-ver-tag mono">v3.4.1</span>
               </div>
               <button type="button" id="menuCheckUpdatesBtn" class="dropdown-item" onclick="closeAllDropdowns(); checkUpdatesFromMenu()">Check for Updates... <span id="menuCheckUpdateHint" class="kbd-hint"></span></button>
               <div class="dropdown-sep"></div>
-              <button type="button" id="menuWhatsNewBtn" class="dropdown-item" onclick="closeAllDropdowns(); openWhatsNewModal()">What's New in v3.3.0</button>
+              <button type="button" id="menuWhatsNewBtn" class="dropdown-item" onclick="closeAllDropdowns(); openWhatsNewModal()">What's New in v3.4.1</button>
               <button type="button" class="dropdown-item" onclick="closeAllDropdowns(); openSettingsModal('general')">Settings... <span class="kbd-hint">Ctrl+,</span></button>
               <button type="button" class="dropdown-item" onclick="closeAllDropdowns(); openSettingsModal('shortcuts')">Keyboard Shortcuts</button>
               <button type="button" class="dropdown-item" onclick="closeAllDropdowns(); startSpotlightTour(0)">Interactive Tour</button>
@@ -1591,7 +1591,7 @@
         <div id="spane-updates" class="settings-pane form-stack hidden">
           <div class="setting-section">
             <h4 class="setting-section-title" data-i18n="setTabUpdates">Software Updates</h4>
-            <div id="settingsUpdateStatus" class="card muted mono">Current version: v3.4.0</div>
+            <div id="settingsUpdateStatus" class="card muted mono">Current version: v3.4.1</div>
             <label class="switch-row" data-tip="Download new releases automatically in the background (asks before restarting)">
               <span class="switch-meta"><span class="switch-title" data-i18n="lblAutoDownloadUpdates">Auto-download updates in background (asks before restart)</span></span>
               <span class="switch-control"><input type="checkbox" id="settingsAutoDownload" /><span class="switch-slider"></span></span>
@@ -1819,7 +1819,7 @@
               <div class="forge-card">
                 <strong>IDEs (VS Code / Open VSX / JetBrains)</strong>
                 <span class="muted"><code>extensions/vscode-codepulse</code> &amp; <code>jetbrains-codepulse</code></span>
-                <button type="button" class="btn btn-xs btn-ghost" onclick="copyText('code --install-extension codepulse-companion-3.3.0.vsix', 'Copied VSIX command')" data-tip="Copy VS Code VSIX installation command">Copy Install Cmd</button>
+                <button type="button" class="btn btn-xs btn-ghost" onclick="copyText('code --install-extension codepulse-companion-3.4.1.vsix', 'Copied VSIX command')" data-tip="Copy VS Code VSIX installation command">Copy Install Cmd</button>
               </div>
               <div class="forge-card">
                 <strong>MCP Registries (Official / Smithery / Glama)</strong>
@@ -1877,7 +1877,7 @@
       <!-- Stage 0: Flagship Welcome Screen -->
       <div id="wizStep0" class="form-stack">
         <div class="wizard-hero">
-          <div class="wizard-hero-badge" id="wizHeroBadge">v3.4.0 · Local-First AI Intelligence</div>
+          <div class="wizard-hero-badge" id="wizHeroBadge">v3.4.1 · Local-First AI Intelligence</div>
           <h2 style="margin:6px 0 4px" data-i18n="wizHeroTitle">Ship Safer Code, Docs &amp; Visibility — Privately on Your Machine</h2>
           <p class="muted" style="margin:0" data-i18n="wizHeroSub">Zero cloud lock-in. Tree-sitter AST graphs across 36+ languages, multi-agent SAST review, and Dual SEO/GEO/Core Web Vitals in one calm cockpit.</p>
           <div class="wizard-trust-strip">
@@ -2392,8 +2392,8 @@
     <div class="form-stack">
       <div class="card-header">
         <div>
-          <div class="pill pill-accent" id="whatsNewBadge">Just Updated · v3.4.0</div>
-          <h3 id="whatsNewTitle" style="margin:6px 0 2px">What's New in CodePulse <span id="whatsNewVerSpan">v3.4.0</span></h3>
+          <div class="pill pill-accent" id="whatsNewBadge">Just Updated · v3.4.1</div>
+          <h3 id="whatsNewTitle" style="margin:6px 0 2px">What's New in CodePulse <span id="whatsNewVerSpan">v3.4.1</span></h3>
           <div class="muted" style="font-size:12px">Your repositories, API keys, themes, and preferences stayed intact. Here is what improved:</div>
         </div>
         <button type="button" class="btn btn-sm btn-ghost" onclick="dismissWhatsNewModal()" aria-label="Close">&times;</button>

@@ -510,6 +510,8 @@ html[lang="ar"] body {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  position: relative;
+  z-index: 2;
   -webkit-app-region: no-drag;
 }
 
@@ -521,6 +523,8 @@ html[lang="ar"] body {
   min-height: 46px;
   background: var(--surface);
   gap: 12px;
+  position: relative;
+  z-index: 2;
   -webkit-app-region: no-drag;
 }
 
@@ -528,7 +532,11 @@ html[lang="ar"] body {
 .topbar select,
 .topbar input,
 .topbar a,
-.topbar-actions {
+.topbar-actions,
+.brand,
+#settingsBtn,
+#cmdPaletteBtn,
+#aiDrawerToggleBtn {
   -webkit-app-region: no-drag;
 }
 
@@ -2015,7 +2023,7 @@ body.zen-mode .zen-exit-float {
   inset: 0;
   pointer-events: none;
   z-index: 15;
-  opacity: 0.38;
+  opacity: 1;
   overflow: hidden;
 }
 .diagnostics-drawer {
@@ -2520,11 +2528,18 @@ body.desktop-frameless .titlebar-start,
 body.desktop-frameless .menubar-row,
 body.desktop-frameless .win-controls,
 body.desktop-frameless .topbar-main,
+body.desktop-frameless .topbar-actions,
+body.desktop-frameless .brand,
+body.desktop-frameless #settingsBtn,
+body.desktop-frameless #cmdPaletteBtn,
+body.desktop-frameless #aiDrawerToggleBtn,
 .topbar button,
 .topbar select,
 .topbar input,
 .topbar a,
 .topbar .cp-select-wrap {
+  position: relative;
+  z-index: 2;
   -webkit-app-region: no-drag;
 }
 .topbar-drag-spacer {

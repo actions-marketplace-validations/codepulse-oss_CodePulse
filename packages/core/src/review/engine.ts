@@ -1267,7 +1267,7 @@ Return ONLY valid JSON: { "agreed": [ ... ], "contested": [ ... ], "refuted_coun
   ): ReviewFinding {
     const file = toPosixPath(item.file);
     return {
-      id: `ai-${crypto.createHash('sha1').update(`${file}:${item.line_start}:${item.title}`).digest('hex').slice(0, 10)}`,
+      id: `ai-${crypto.createHash('sha256').update(`${file}:${item.line_start}:${item.title}`).digest('hex').slice(0, 10)}`,
       severity: item.severity ?? 'medium',
       tier: mapSeverityToTier(item.severity ?? 'medium'),
       confidence: Math.max(0, Math.min(1, Number(item.confidence ?? 0.75))),

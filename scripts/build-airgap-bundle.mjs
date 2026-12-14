@@ -43,7 +43,7 @@ async function addDir(files, hashes, archivePrefix, absDir, options = {}) {
 
 async function main() {
   const rootPkg = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
-  const ver = String(rootPkg.version || '3.4.0').trim();
+  const ver = String(rootPkg.version || '3.4.1').trim();
   const outIdx = process.argv.indexOf('--out');
   const outPath =
     outIdx !== -1 && process.argv[outIdx + 1]

@@ -50,19 +50,67 @@ export interface FetchResponseLike {
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<FetchResponseLike>;
 
+function stripHtmlTagsLinear(input: string): string {
+  let out = '';
+  let i = 0;
+  const lower = input.toLowerCase();
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === '<') {
+      if (lower.startsWith('<script', i)) {
+        const end = lower.indexOf('</script>', i + 7);
+        i = end >= 0 ? end + 9 : input.length;
+        out += ' ';
+        continue;
+      }
+      if (lower.startsWith('<style', i)) {
+        const end = lower.indexOf('</style>', i + 6);
+        i = end >= 0 ? end + 8 : input.length;
+        out += ' ';
+        continue;
+      }
+      const gt = input.indexOf('>', i + 1);
+      if (gt >= 0) {
+        i = gt + 1;
+        out += ' ';
+        continue;
+      }
+    }
+    if (ch === '&') {
+      const semi = input.indexOf(';', i + 1);
+      if (semi > i + 1 && semi - i <= 8) {
+        const ent = lower.slice(i, semi + 1);
+        const mapped =
+          ent === '&amp;'
+            ? '&'
+            : ent === '&lt;'
+              ? '<'
+              : ent === '&gt;'
+                ? '>'
+                : ent === '&quot;'
+                  ? '"'
+                  : ent === '&#39;' || ent === '&apos;'
+                    ? "'"
+                    : ent === '&nbsp;'
+                      ? ' '
+                      : null;
+        if (mapped !== null) {
+          out += mapped;
+          i = semi + 1;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 export function stripHtmlTagsForNotes(raw?: string | Array<{ note?: string }>): string | undefined {
   if (!raw) return undefined;
   const joined = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.map((r) => r.note ?? '').join('\n') : '';
-  const cleaned = joined
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
+  const cleaned = stripHtmlTagsLinear(joined)
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^#{1,6}\s*/gm, '')

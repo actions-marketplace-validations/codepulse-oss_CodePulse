@@ -102,9 +102,11 @@ function extractFunctionSnippet(content: string, node: AstNodeRecord): string {
 
 function extractParamNames(signature?: string, firstLine?: string): string[] {
   const header = signature || firstLine || '';
-  const paren = /\(([^)]*)\)/.exec(header);
-  if (!paren?.[1]) return [];
-  return paren[1]
+  const openIdx = header.indexOf('(');
+  const closeIdx = openIdx >= 0 ? header.indexOf(')', openIdx + 1) : -1;
+  if (openIdx < 0 || closeIdx <= openIdx + 1) return [];
+  return header
+    .slice(openIdx + 1, closeIdx)
     .split(',')
     .map((p) => p.trim().split(/[:=\s]/)[0]?.replace(/^\.\.\./, '').trim() ?? '')
     .filter((p) => Boolean(p && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(p)));

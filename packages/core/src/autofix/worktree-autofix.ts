@@ -232,8 +232,12 @@ export async function loadSavedBatchAutoFix(repoPath: string, batchId: string): 
   if (!/^batch-[0-9a-f]{10}$/i.test(batchId)) {
     throw new Error('Invalid batch autofix ID.');
   }
-  const snapDir = path.join(repoPath, '.codepulse', 'snapshots');
-  const manifestPath = safeResolveInside(snapDir, `${batchId}.json`);
+  const snapDir = path.resolve(repoPath, '.codepulse', 'snapshots');
+  const safeName = `${path.basename(batchId)}.json`;
+  const manifestPath = path.resolve(snapDir, safeName);
+  if (!manifestPath.startsWith(snapDir + path.sep)) {
+    throw new Error('Batch autofix manifest path escapes snapshots directory.');
+  }
   return JSON.parse(await fs.readFile(manifestPath, 'utf8')) as BatchPrAutoFixManifest;
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "@codepulse-oss/web",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -32,9 +32,9 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@codepulse-oss/core": "^3.4.0",
-    "@codepulse-oss/github": "^3.4.0",
-    "@codepulse-oss/mcp": "^3.4.0",
+    "@codepulse-oss/core": "^3.4.1",
+    "@codepulse-oss/github": "^3.4.1",
+    "@codepulse-oss/mcp": "^3.4.1",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.0.2",
@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@dagrejs/dagre": "^3.1.4",
-    "@dicebear/collection": "^9.4.2",
+    "@dicebear/collection": "^9.4.3",
     "@dicebear/core": "^9.4.3",
     "@floating-ui/dom": "^1.8.0",
     "@fontsource/monaspace-neon": "^5.3.1",
@@ -65,7 +65,6 @@
     "@playwright/test": "^1.65.2",
     "@tanstack/table-core": "^9.3.1",
     "@tanstack/virtual-core": "^3.19.17",
-    "@tsparticles/slim": "^4.6.0",
     "@types/canvas-confetti": "^1.9.0",
     "@types/culori": "^4.0.1",
     "@types/sortablejs": "^1.15.9",

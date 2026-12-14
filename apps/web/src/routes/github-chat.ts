@@ -327,7 +327,7 @@ export function registerGithubChatRoutes(app: FastifyInstance, ctx: WebServerCon
           const res = await fetchFn(
             `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNum}/commits?per_page=100`,
             {
-              headers: { 'User-Agent': 'CodePulse-Client/3.4.0', Accept: 'application/vnd.github+json' },
+              headers: { 'User-Agent': 'CodePulse-Client/3.4.1', Accept: 'application/vnd.github+json' },
               signal: AbortSignal.timeout(8000)
             }
           );

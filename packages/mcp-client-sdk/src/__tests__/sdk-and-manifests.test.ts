@@ -134,7 +134,7 @@ test('All 9 localized READMEs stay concise (450-1050 lines), include 3 flowchart
       assert.equal(raw.includes(competitor), false, `${filename} must not contain competitor comparison column: ${competitor}`);
     }
 
-    for (const ver of ['v3.2.0', 'v3.2.1', 'v3.2.2', 'v3.2.3', 'v3.2.4', 'v3.2.5', 'v3.2.6', 'v3.3.0', 'v3.3.1', 'v3.3.2', 'v3.4.0']) {
+    for (const ver of ['v3.2.0', 'v3.2.1', 'v3.2.2', 'v3.2.3', 'v3.2.4', 'v3.2.5', 'v3.2.6', 'v3.3.0', 'v3.3.1', 'v3.3.2', 'v3.4.0', 'v3.4.1']) {
       assert.ok(raw.includes(ver), `${filename} missing release history milestone: ${ver}`);
     }
 

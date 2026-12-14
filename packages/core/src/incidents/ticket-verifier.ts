@@ -48,8 +48,8 @@ export function extractAcceptanceCriteria(sourceName: string, rawText: string): 
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
 
-    const checkbox = /^[-*]\s+\[( |x|X)\]\s+(.+)$/.exec(trimmed);
-    const bullet = /^[-*]\s+(.+)$/.exec(trimmed);
+    const checkbox = /^[-*][ \t]+\[( |x|X)\][ \t]+(\S[^\r\n]*)$/.exec(trimmed);
+    const bullet = /^[-*][ \t]+(\S[^\r\n]*)$/.exec(trimmed);
     const candidate = checkbox?.[2] ?? bullet?.[1] ?? trimmed;
     const isChecked = checkbox ? checkbox[1]?.toLowerCase() === 'x' : false;
 

@@ -2,6 +2,18 @@
 
 All notable changes to **CodePulse** are documented in this file.
 
+## [3.4.1] - 2026-12-14
+
+### Cockpit UI Stabilization & Ambient Visual Engines
+- **Zero-Interference 1st-Click Modal & Popover Manager (`modal-manager.ts`):** Unified all 17 `<dialog>` modals under `safeShowModal`, `safeCloseModal`, `safeConfirmDialog`, and `safePromptDialog`, atomically dismissing Top-Layer `dropdown-portal`, `custom-select`, and `cp-tooltip` overlays on `pointerdown` outside without swallowing clicks intended for `#settingsBtn` or topbar actions.
+- **Frameless Hit-Testing & OKLCH Persistence:** Hardened `-webkit-app-region: no-drag` stacking on Windows frameless titlebars, preserved saved custom OKLCH palettes cleanly across `loadSettings()`, replaced blocking `window.confirm()` / `window.prompt()` calls with non-blocking themed dialogs, and synced dynamic app version labels everywhere.
+- **20-Theme Retina 2D Canvas Ambient Engine (`ambient-particles.ts`):** Replaced faint uniform particle dots with a crisp hardware-scaled Canvas 2D engine (`pink/blush/rose` rotating 5-petal blossoms, `emerald/forest` falling matrix glyphs, `tokyo/synthwave/dracula/catppuccin` cyber constellations, `amber/gruvbox` rising embers, `ocean` bubbles, `nord` arctic crystals, `crimson` ruby shards, `obsidian/slate/contrast` starfield + shooting star, and `light/paper/solarized` origami links) that respects explicit user toggles even when OS `prefers-reduced-motion` is active.
+
+### Security, Supply Chain & Release Hygiene
+- **Zero Vulnerabilities (`0` Dev + `0` Prod CVEs):** Removed `promptfoo` from workspace `devDependencies`, updated `@dicebear/collection`, `electron-builder`, and transitive archive/glob dependencies via root `overrides` so both `npm audit` and `npm audit --omit=dev` report **0 vulnerabilities**.
+- **CodeQL Hardening Across Core, UI, Updater & Workflows:** Eliminated all 35 open CodeQL code-scanning alerts at their root causes (`parse5` SVG AST sanitization in HTML exports, `DOMParser` / linear tag parsing in update notes, `safeFetchWithSsrfPinning` DNS-pinned Passive DAST probes, `startsWith` containment checks on atomic/snapshot file operations, SHA-256 ID digests, linear regex pre-screening, strict literal command allowlists, and `env:` workflow parameter binding).
+- **Automated Air-Gap Release Bundle & Registry Sync:** Wired `CodePulse-AirGap-Bundle-3.4.1.zip`, synchronized `server.json` (`57 full-parity MCP tools`), and verified multi-OS desktop packaging, VirusTotal reporting, and Playwright E2E coverage.
+
 ## [3.4.0] - 2026-12-13
 
 ### Cross-Layer Engine, Formal Proofs & Domain Scanners

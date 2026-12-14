@@ -178,7 +178,7 @@ let showTimer: ReturnType<typeof setTimeout> | null = null;
 let currentAnchor: HTMLElement | null = null;
 let initialized = false;
 
-function hideTooltip(): void {
+export function hideTooltip(): void {
   if (showTimer) {
     clearTimeout(showTimer);
     showTimer = null;
@@ -309,7 +309,7 @@ export function initHoverTooltips(): void {
 
   document.addEventListener('focusout', () => hideTooltip(), { passive: true });
   document.addEventListener('scroll', () => hideTooltip(), { passive: true, capture: true });
-  document.addEventListener('mousedown', () => hideTooltip(), { passive: true });
+  document.addEventListener('pointerdown', () => hideTooltip(), { passive: true, capture: true });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') hideTooltip();
   });

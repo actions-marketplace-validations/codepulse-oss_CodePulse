@@ -121,7 +121,11 @@ const INTERNAL_HOST_SUFFIXES = [
 ];
 
 export function isBlockedPrivateOrMetadataIp(host: string): boolean {
-  const clean = host.toLowerCase().trim().replace(/\.+$/, '').replace(/^\[|\]$/g, '').split('%')[0] ?? '';
+  let clean = host.toLowerCase().trim();
+  while (clean.endsWith('.')) clean = clean.slice(0, -1);
+  if (clean.startsWith('[')) clean = clean.slice(1);
+  if (clean.endsWith(']')) clean = clean.slice(0, -1);
+  clean = clean.split('%')[0] ?? '';
   if (!clean) return true;
   if (
     clean === 'localhost' ||
@@ -158,7 +162,10 @@ export function isBlockedPrivateOrMetadataIp(host: string): boolean {
  * Extract canonical registrable domain (eTLD+1) using Public Suffix List (`psl`).
  */
 export function extractRegistrableDomain(rawHost: string): string | null {
-  const clean = rawHost.toLowerCase().trim().replace(/\.+$/, '').replace(/^\[|\]$/g, '');
+  let clean = rawHost.toLowerCase().trim();
+  while (clean.endsWith('.')) clean = clean.slice(0, -1);
+  if (clean.startsWith('[')) clean = clean.slice(1);
+  if (clean.endsWith(']')) clean = clean.slice(0, -1);
   if (!clean || ipaddr.isValid(clean)) return null;
   const domain = psl.get(clean);
   return typeof domain === 'string' && domain.length > 0 ? domain : null;

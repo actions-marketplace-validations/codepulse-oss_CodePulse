@@ -1,7 +1,7 @@
 {
   "name": "@codepulse-oss/desktop",
   "productName": "CodePulse",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "private": true,
   "author": "ymorningstar <ymorningstar@users.noreply.github.com>",
   "homepage": "https://github.com/codepulse-oss/CodePulse",
@@ -19,15 +19,15 @@
     "test": "node --test src/__tests__/*.test.mjs"
   },
   "dependencies": {
-    "@codepulse-oss/core": "^3.4.0",
-    "@codepulse-oss/github": "^3.4.0",
-    "@codepulse-oss/mcp": "^3.4.0",
-    "@codepulse-oss/web": "^3.4.0",
+    "@codepulse-oss/core": "^3.4.1",
+    "@codepulse-oss/github": "^3.4.1",
+    "@codepulse-oss/mcp": "^3.4.1",
+    "@codepulse-oss/web": "^3.4.1",
     "electron-updater": "^6.6.2"
   },
   "devDependencies": {
     "electron": "45.6.1",
-    "electron-builder": "^26.18.0",
+    "electron-builder": "^26.18.1",
     "esbuild": "^0.25.2"
   }
 }

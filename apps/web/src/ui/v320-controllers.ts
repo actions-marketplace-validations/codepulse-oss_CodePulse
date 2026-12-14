@@ -1,4 +1,5 @@
 import { api, showToast, withButtonLoading } from './api';
+import { safeShowModal } from './modal-manager';
 import { logToRunnerTerminal, runTerminalCommand } from './terminal-runner';
 import { escapeHtml, state } from './types';
 
@@ -71,7 +72,7 @@ export async function openPrReceiptModal(jobId?: string | null, btnEl?: HTMLElem
       title.textContent = `PR Guarantee Receipt (${receipt.receiptId})`;
       meta.textContent = `Verdict: ${receipt.verdict.toUpperCase()} · Merge Gate: ${receipt.mergeGatePassed ? 'PASSED' : 'BLOCKED'} · SHA256: ${receipt.digestSha256.slice(0, 24)}… (Copied to clipboard)`;
       body.innerHTML = `<pre class="code-block" style="white-space:pre-wrap">${escapeHtml(receipt.markdown)}</pre>`;
-      modal.showModal();
+      safeShowModal(modal);
     }
     showToast('ok', `PR Guarantee Receipt ${receipt.receiptId} generated & copied to clipboard.`);
   });

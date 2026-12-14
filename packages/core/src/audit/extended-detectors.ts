@@ -55,6 +55,37 @@ export async function verifyRegexRedos(source: string, flags = '', timeoutMs = 1
   return safe;
 }
 
+function hasNestedQuantifierRisk(src: string): boolean {
+  if (src.length < 4 || src.length > 260) return false;
+  if (!src.includes('+') && !src.includes('*') && !src.includes('{')) return false;
+  let depth = 0;
+  const groupHasQuant = new Map<number, boolean>();
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      depth++;
+      groupHasQuant.set(depth, false);
+    } else if (ch === ')' && depth > 0) {
+      const innerQuant = Boolean(groupHasQuant.get(depth));
+      depth--;
+      const next = src[i + 1];
+      if (innerQuant && (next === '+' || next === '*' || next === '?' || next === '{')) {
+        return true;
+      }
+      if (innerQuant && depth > 0) groupHasQuant.set(depth, true);
+    } else if ((ch === '+' || ch === '*') && depth > 0) {
+      groupHasQuant.set(depth, true);
+    } else if (ch === '.' && (src[i + 1] === '*' || src[i + 1] === '+')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function scanContentForRedosDiagnostics(
   relFile: string,
   content: string
@@ -67,16 +98,19 @@ export async function scanContentForRedosDiagnostics(
     const src = m[2] ?? '';
     const flags = m[3] ?? '';
     if (/https?:\/\/|^\/*\*$/.test(display)) continue;
-    if (/\([^)]*[+*][^)]*\)[+*?{]/.test(src) || /(?:\.\*|\.\+)[^{]*[+*]/.test(src)) {
+    if (hasNestedQuantifierRisk(src)) {
       candidateRegexes.push({ display, source: src, flags, index: m.index ?? 0 });
     }
   }
-  const newRegExpRe = /\bnew\s+RegExp\s*\(\s*['"`]((?:[^'"`\\]|\\.)+)['"`]\s*(?:,\s*['"`]([gimsuy]*)['"`])?\s*\)/g;
-  for (const m of content.matchAll(newRegExpRe)) {
-    const src = m[1] ?? '';
-    const flags = m[2] ?? '';
-    if (/\([^)]*[+*][^)]*\)[+*?{]/.test(src)) {
-      candidateRegexes.push({ display: m[0], source: src, flags, index: m.index ?? 0 });
+  const newRegExpSingle = /\bnew\s+RegExp\s*\(\s*'((?:[^'\\]|\\.){1,240})'\s*(?:,\s*'([gimsuy]{0,8})')?\s*\)/g;
+  const newRegExpDouble = /\bnew\s+RegExp\s*\(\s*"((?:[^"\\]|\\.){1,240})"\s*(?:,\s*"([gimsuy]{0,8})")?\s*\)/g;
+  for (const rx of [newRegExpSingle, newRegExpDouble]) {
+    for (const m of content.matchAll(rx)) {
+      const src = m[1] ?? '';
+      const flags = m[2] ?? '';
+      if (hasNestedQuantifierRisk(src)) {
+        candidateRegexes.push({ display: m[0], source: src, flags, index: m.index ?? 0 });
+      }
     }
   }
   const out: NormalizedDiagnostic[] = [];

@@ -3,7 +3,7 @@ import nlp from 'compromise';
 import type { ConstitutionRule } from './constitution-compiler.js';
 
 function makeProseRuleId(seed: string): string {
-  return `CP-CONST-${crypto.createHash('sha1').update(seed).digest('hex').slice(0, 6).toUpperCase()}`;
+  return `CP-CONST-${crypto.createHash('sha256').update(seed).digest('hex').slice(0, 6).toUpperCase()}`;
 }
 
 function escapeRx(s: string): string {
@@ -43,7 +43,7 @@ export function extractProseRules(sourceFile: string, content: string): Constitu
       continue;
     }
 
-    const inlineScope = /\(\s*paths?\s*:\s*([^)]+)\)/i.exec(trimmed);
+    const inlineScope = /\([ \t]{0,8}paths?[ \t]{0,8}:[ \t]{0,8}([^)\r\n]{1,120})\)/i.exec(trimmed);
     const pathGlob = inlineScope?.[1]?.split(/[,;]/)[0]?.trim() || activePathsGlob;
 
     const lineNum = i + 1;

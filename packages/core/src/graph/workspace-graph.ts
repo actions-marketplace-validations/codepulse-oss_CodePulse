@@ -101,12 +101,19 @@ export function parseGitmodulesText(raw: string): GitSubmoduleNode[] {
       continue;
     }
     if (!current) continue;
-    const kv = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);
-    if (kv?.[1] && kv[2]) {
-      const key = kv[1].toLowerCase();
-      const val = kv[2].trim();
-      if (key === 'path') current.relPath = toPosixPath(val).replace(/\/+$/, '');
-      else if (key === 'url') current.url = val;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx > 0) {
+      const key = line.slice(0, eqIdx).trim().toLowerCase();
+      const val = line.slice(eqIdx + 1).trim();
+      if (/^[A-Za-z0-9_-]+$/.test(key) && val) {
+        if (key === 'path') {
+          let cleanPath = toPosixPath(val);
+          while (cleanPath.endsWith('/')) cleanPath = cleanPath.slice(0, -1);
+          current.relPath = cleanPath;
+        } else if (key === 'url') {
+          current.url = val;
+        }
+      }
     }
   }
   if (current?.name && current.relPath) {

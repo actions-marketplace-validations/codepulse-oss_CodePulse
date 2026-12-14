@@ -203,8 +203,11 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
     const forbidTarget = (forbidMatch?.[1] ?? forbidMatch?.[2])?.trim();
     if (forbidTarget) {
       const target = forbidTarget;
+      const cleanFnTarget = target.trimEnd().endsWith(')') && target.includes('(')
+        ? target.slice(0, target.lastIndexOf('(')).trimEnd()
+        : target;
       const pattern = /\(\s*\)$/.test(target)
-        ? `${escapeRegexLiteral(target.replace(/\s*\(\s*\)$/, ''))}\\s*\\(`
+        ? `${escapeRegexLiteral(cleanFnTarget)}\\s*\\(`
         : escapeRegexLiteral(target);
       rules.push({
         id: makeRuleId(`${sourceFile}:forbid:${target}`),
@@ -249,12 +252,17 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
     }
 
     // Pattern 4: CSRF / header enforcement on mutating routes or fetches
+    const csrfBacktickToken = /csrf/i.test(plain)
+      ? Array.from(line.matchAll(/`([^`]{1,80})`/g))
+          .map((m) => m[1]?.trim() ?? '')
+          .find((tok) => /csrf/i.test(tok) && /^[A-Za-z0-9_.*()-]+$/.test(tok))
+      : undefined;
     const csrfReq =
       /(?:mutating\s+endpoints?|POST|PUT|DELETE)[\s\S]{0,90}require[sd]?\s+(?:the\s+)?`([A-Za-z0-9_-]*csrf[A-Za-z0-9_-]*)`/i.exec(
         plain
       ) ??
-      (/csrf/i.test(plain) && /`([A-Za-z0-9_.*()-]*csrf[A-Za-z0-9_.*()-]*)`/i.exec(line));
-    if (csrfReq && typeof csrfReq !== 'boolean' && csrfReq[1]) {
+      (csrfBacktickToken ? ([csrfBacktickToken, csrfBacktickToken] as unknown as RegExpExecArray) : null);
+    if (csrfReq && csrfReq[1]) {
       const tokenHint = csrfReq[1];
       rules.push({
         id: makeRuleId(`${sourceFile}:csrf:${tokenHint}`),
@@ -280,6 +288,9 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
     const importBan =
       /`([^`]+)`\s+must\s+not\s+import\s+`([^`]+)`/i.exec(line);
     if (importBan?.[1] && importBan[2]) {
+      let trimmedScope = importBan[1];
+      while (trimmedScope.startsWith('/')) trimmedScope = trimmedScope.slice(1);
+      while (trimmedScope.endsWith('/')) trimmedScope = trimmedScope.slice(0, -1);
       rules.push({
         id: makeRuleId(`${sourceFile}:import-ban:${importBan[1]}:${importBan[2]}`),
         title: `${importBan[1]} must not import ${importBan[2]}`,
@@ -290,7 +301,7 @@ export function extractRulesFromInstructionText(sourceFile: string, content: str
         locked: false,
         sourceFile,
         sourceLine: lineNum,
-        pathGlob: `*${importBan[1].replace(/^\/+|\/+$/g, '')}*`,
+        pathGlob: `*${trimmedScope}*`,
         pattern: `from\\s+['"][^'"]*${escapeRegexLiteral(importBan[2])}[^'"]*['"]`,
         message: `Forbidden cross-layer import from \`${importBan[2]}\` inside \`${importBan[1]}\` (${sourceFile}:${lineNum}).`,
         suggestion: `Route data through an approved service/API boundary instead of importing \`${importBan[2]}\` directly.`

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v3.4.0)"
+        description: "Release tag (e.g. v3.4.1)"
         required: false
-        default: "v3.4.0"
+        default: "v3.4.1"
       sha:
         description: "Optional Setup installer SHA-256 override"
         required: false
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VT_KEY: ${{ secrets.VT_API_KEY || secrets.VIRUSTOTAL_API_KEY }}
-      TARGET_TAG: ${{ github.event.inputs.tag || 'v3.4.0' }}
+      TARGET_TAG: ${{ github.event.inputs.tag || 'v3.4.1' }}
       TARGET_SHA: ${{ github.event.inputs.sha || '' }}
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
           const fs = require('node:fs');
           (async () => {
             const vtKey = process.env.VT_KEY || '';
-            const tag = process.env.TARGET_TAG || 'v3.4.0';
+            const tag = process.env.TARGET_TAG || 'v3.4.1';
             let sha = (process.env.TARGET_SHA || '').trim();
             if (!sha) {
               const readme = fs.readFileSync('README.md', 'utf8');

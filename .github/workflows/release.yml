@@ -166,8 +166,9 @@ jobs:
           USE_SYSTEM_FPM: "true"
       - name: Stage Linux Packages, Air-Gap Bundle & CLI Tarball
         shell: bash
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
-          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
           VER="${TAG#v}"
           mkdir -p dist-linux
           cp apps/desktop/release/*.AppImage dist-linux/ || true
@@ -207,8 +208,9 @@ jobs:
       - name: Build Image Tag List
         id: tags
         shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          TAG="${{ github.ref_name }}"
           VER="${TAG#v}"
           LIST="ghcr.io/codepulse-oss/codepulse:${VER},ghcr.io/codepulse-oss/codepulse:latest"
           if [ -n "${DOCKERHUB_USERNAME:-}" ]; then
@@ -245,7 +247,6 @@ jobs:
       - name: Verify Artifacts, Sync Homebrew Cask & Compute SHA256SUMS.txt
         shell: bash
         run: |
-          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
           VER="${TAG#v}"
           ARM_SHA=$(sha256sum release-files/CodePulse-"$VER"-arm64.dmg 2>/dev/null | awk '{print $1}' || true)
           X64_SHA=$(sha256sum release-files/CodePulse-"$VER"-x64.dmg 2>/dev/null | awk '{print $1}' || true)
@@ -431,10 +432,9 @@ jobs:
       - name: Create & Publish Multi-OS GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         shell: bash
         run: |
-          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
-          REPO="${{ github.repository }}"
           gh release delete "$TAG" -R "$REPO" --yes 2>/dev/null || true
           gh release create "$TAG" -R "$REPO" --title "$TAG" --generate-notes
           if [ -f "$RUNNER_TEMP/release-notes-security.md" ]; then
@@ -550,10 +550,11 @@ jobs:
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN || secrets.WINGET_TOKEN }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         shell: bash
         run: |
           VER="${TAG#v}"
-          SUMS=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/download/${TAG}/SHA256SUMS.txt" || true)
+          SUMS=$(curl -fsSL "https://github.com/${REPO}/releases/download/${TAG}/SHA256SUMS.txt" || true)
           ARM_SHA=$(printf "%s\n" "$SUMS" | awk '/arm64\.dmg$/ {print $1; exit}')
           X64_SHA=$(printf "%s\n" "$SUMS" | awk '/x64\.dmg$/ {print $1; exit}')
           PORTABLE_SHA=$(printf "%s\n" "$SUMS" | awk '/Portable.*x64\.exe$/ {print $1; exit}')

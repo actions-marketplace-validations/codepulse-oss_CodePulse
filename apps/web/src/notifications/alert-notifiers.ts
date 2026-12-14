@@ -108,7 +108,7 @@ export async function dispatchTeamScanAlerts(options: {
       const bodyStr = JSON.stringify(buildAlertChannelPayload(ch, options.event));
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        'User-Agent': 'CodePulse-Notifier/3.4.0'
+        'User-Agent': 'CodePulse-Notifier/3.4.1'
       };
       if (ch.secret) {
         const sig = crypto.createHmac('sha256', ch.secret).update(bodyStr).digest('hex');

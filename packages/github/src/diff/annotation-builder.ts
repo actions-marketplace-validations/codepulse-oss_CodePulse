@@ -442,7 +442,9 @@ export async function publishPrReviewViaBroker(options: {
   fetchImpl?: typeof fetch;
 }): Promise<{ postedInline: number; summaryCommentId: number; postedAs?: string }> {
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
-  const endpoint = `${options.brokerUrl.replace(/\/+$/, '')}/v1/pr-bot`;
+  let baseUrl = options.brokerUrl;
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
+  const endpoint = `${baseUrl}/v1/pr-bot`;
   const annotations = options.output.findings.slice(0, 50).map((f) => ({
     path: toPosixPath(f.file),
     start_line: Math.max(1, f.line_start),

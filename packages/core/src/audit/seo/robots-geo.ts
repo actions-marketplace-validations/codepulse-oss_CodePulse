@@ -71,11 +71,13 @@ export function evaluateAiBotPolicyMatrix(robotsText: string): AiCrawlerPolicyEn
       if (sawRuleInGroup) flush();
       continue;
     }
-    const ua = /^User-agent:\s*(.+)$/i.exec(line);
-    if (ua?.[1]) {
-      if (sawRuleInGroup) flush();
-      activeAgents.push(ua[1].trim());
-      continue;
+    if (line.slice(0, 11).toLowerCase() === 'user-agent:') {
+      const uaVal = line.slice(11).trim();
+      if (uaVal) {
+        if (sawRuleInGroup) flush();
+        activeAgents.push(uaVal);
+        continue;
+      }
     }
     if (/^Disallow:\s*\/\s*$/i.test(line)) {
       disallowAll = true;

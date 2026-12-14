@@ -343,7 +343,7 @@ export class JobsStore {
       Record<string, unknown>
     >;
     return {
-      schemaVersion: '3.4.0',
+      schemaVersion: '3.4.1',
       exportedAt: new Date().toISOString(),
       repos: maskSecretsDeep(this.reposStore.listRepos()),
       settings: cleanSettings,

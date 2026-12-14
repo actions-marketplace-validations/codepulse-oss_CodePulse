@@ -79,7 +79,7 @@ function readServerPackageVersion(): string {
   } catch {
     // Fallback cleanly if packaged standalone without adjacent package.json
   }
-  return '3.3.1';
+  return '3.4.1';
 }
 
 export async function createCodePulseServer(options: ServerOptions = {}): Promise<CodePulseAppInstance> {

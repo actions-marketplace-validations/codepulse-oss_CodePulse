@@ -222,7 +222,7 @@ export async function generateProjectSbom(options: {
       documentNamespace: `https://github.com/codepulse-oss/CodePulse/spdx/${crypto.randomUUID()}`,
       creationInfo: {
         created: timestamp.toISOString(),
-        creators: ['Tool: CodePulse-SBOM-Generator-3.4.0']
+        creators: ['Tool: CodePulse-SBOM-Generator-3.4.1']
       },
       packages: components.map((c, idx) => ({
         name: c.name,
@@ -247,7 +247,7 @@ export async function generateProjectSbom(options: {
     bom.metadata.component = new cdx.Models.Component(cdx.Enums.ComponentType.Application, repoName);
     bom.metadata.tools.components.add(
       new cdx.Models.Component(cdx.Enums.ComponentType.Application, 'codepulse-sbom', {
-        version: '3.4.0'
+        version: '3.4.1'
       })
     );
 

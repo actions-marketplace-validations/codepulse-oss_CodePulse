@@ -81,7 +81,15 @@ export function runCommand(
   if (!command || command.includes('\0')) {
     return Promise.reject(new Error('Invalid executable command'));
   }
-  const safeCommand = path.isAbsolute(command) ? path.resolve(command) : command;
+  let safeCommand = path.isAbsolute(command) ? path.resolve(command) : command;
+  if (!path.isAbsolute(safeCommand)) {
+    if (!/^[A-Za-z0-9._-]+$/.test(safeCommand) || safeCommand.includes('..')) {
+      return Promise.reject(new Error('Unsafe relative executable name rejected'));
+    }
+  } else {
+    safeCommand = path.resolve(safeCommand);
+  }
+  const safeArgs = args.map((a) => String(a).replace(/\0/g, ''));
   const resolvedCwdAbs = path.resolve(cwd);
   let safeCwd = resolvedCwdAbs;
   try {
@@ -91,9 +99,10 @@ export function runCommand(
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawn(safeCommand, args, {
+    const child = spawn(safeCommand, safeArgs, {
       cwd: safeCwd,
       env,
+      shell: false,
       windowsHide: true,
       detached: process.platform !== 'win32',
       stdio: ['pipe', 'pipe', 'pipe']
@@ -247,20 +256,36 @@ export function buildChildSafeEnv(
   return safe;
 }
 
-const RESOLVED_BINARY_MAP = new Map<string, string>([
-  ['npm', process.platform === 'win32' ? 'npm.cmd' : 'npm'],
-  ['npx', process.platform === 'win32' ? 'npx.cmd' : 'npx'],
-  ['node', process.execPath],
-  ['git', 'git'],
-  ['tsc', 'tsc'],
-  ['eslint', 'eslint'],
-  ['vitest', 'vitest'],
-  ['jest', 'jest'],
-  ['pytest', 'pytest'],
-  ['go', 'go'],
-  ['cargo', 'cargo'],
-  ['codepulse', 'codepulse']
-]);
+function resolveAllowlistedBinary(binRaw: string): string {
+  switch (binRaw) {
+    case 'npm':
+      return process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    case 'npx':
+      return process.platform === 'win32' ? 'npx.cmd' : 'npx';
+    case 'node':
+      return process.execPath;
+    case 'git':
+      return 'git';
+    case 'tsc':
+      return 'tsc';
+    case 'eslint':
+      return 'eslint';
+    case 'vitest':
+      return 'vitest';
+    case 'jest':
+      return 'jest';
+    case 'pytest':
+      return 'pytest';
+    case 'go':
+      return 'go';
+    case 'cargo':
+      return 'cargo';
+    case 'codepulse':
+      return 'codepulse';
+    default:
+      throw new Error(`Command "${binRaw}" is not in the safe developer allowlist.`);
+  }
+}
 
 /**
  * Validate and tokenize a safe developer terminal command using the strict binary allowlist,
@@ -325,10 +350,7 @@ export function parseSafeDeveloperCommand(raw: string): {
     throw new Error(`\`npm ${args[0]}\` is blocked inside the Cockpit terminal.`);
   }
 
-  const resolvedBin = RESOLVED_BINARY_MAP.get(binRaw);
-  if (!resolvedBin) {
-    throw new Error(`Command "${binRaw}" is not in the safe developer allowlist.`);
-  }
+  const resolvedBin = resolveAllowlistedBinary(binRaw);
 
   return { bin: resolvedBin, executable: resolvedBin, args, commandName: binRaw };
 }

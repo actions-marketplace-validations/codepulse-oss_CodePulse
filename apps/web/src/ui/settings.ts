@@ -1,10 +1,12 @@
 import { api, showToast, withButtonLoading } from './api';
 import { setCustomShortcuts } from './keyboard';
+import { safeConfirmDialog, safePromptDialog, safeShowModal } from './modal-manager';
 import {
   applyGeneratedOklchTheme,
   clearSavedOklchTheme,
   generateAccessibleThemeFromSeed,
-  getSavedOklchTheme
+  getSavedOklchTheme,
+  restoreSavedOklchTheme
 } from './theme-oklch';
 import { initSortableFallbackList, toggleAmbientParticlesUi } from './ux-enhancements';
 import {
@@ -266,7 +268,7 @@ export function renderThemeSwatchGrid(): void {
   particleChk.type = 'checkbox';
   particleChk.id = 'ambientParticlesToggle';
   particleChk.checked = localStorage.getItem('codepulse_particles_enabled') === '1';
-  particleChk.onchange = () => void toggleAmbientParticlesUi(particleChk.checked, state.theme);
+  particleChk.onchange = () => void toggleAmbientParticlesUi(particleChk.checked, state.theme, { userInitiated: true });
   const pTxt = document.createElement('span');
   pTxt.textContent = 'Ambient Particles';
   particleChkLabel.append(particleChk, pTxt);
@@ -375,6 +377,9 @@ export async function loadSettings(onReload?: () => Promise<void>): Promise<void
   }
   if (s.theme) {
     applyTheme(s.theme);
+    if (restoreSavedOklchTheme()) {
+      renderThemeSwatchGrid();
+    }
   }
   if (s.sidebarAccordions && typeof s.sidebarAccordions === 'object') {
     for (const [secId, isCollapsed] of Object.entries(s.sidebarAccordions as Record<string, boolean>)) {
@@ -839,6 +844,9 @@ export function applyAppearancePrefs(): void {
     }
   }
   syncViewMenuState();
+  if (reduced || localStorage.getItem('codepulse_particles_enabled') === '1') {
+    void toggleAmbientParticlesUi(!reduced && localStorage.getItem('codepulse_particles_enabled') === '1', state.theme);
+  }
 }
 
 export function togglePollinationsNoticeUi(provider: string): void {
@@ -1112,7 +1120,11 @@ export async function clearCacheStorageUi(btnEl?: HTMLElement | null): Promise<v
 }
 
 export async function purgeScanHistoryUi(btnEl?: HTMLElement | null): Promise<void> {
-  if (!window.confirm('Purge all completed, failed, and cancelled scan history while keeping repos and credentials?')) return;
+  const confirmed = await safeConfirmDialog(
+    'Purge all completed, failed, and cancelled scan history while keeping repos and credentials?',
+    { title: 'Purge Scan History', confirmText: 'Purge History', danger: true }
+  );
+  if (!confirmed) return;
   await withButtonLoading(btnEl, async () => {
     const res = await api<{ removedJobs?: number; error?: string }>('/api/storage/purge-history', {
       method: 'POST',
@@ -1130,10 +1142,18 @@ export async function purgeScanHistoryUi(btnEl?: HTMLElement | null): Promise<vo
 }
 
 export async function factoryResetAppUi(btnEl?: HTMLElement | null): Promise<void> {
-  if (!window.confirm('Factory Reset: clear ALL local repos, scan history, settings & caches? (.env secrets are untouched unless deleted manually)')) {
+  const confirmed = await safeConfirmDialog(
+    'Factory Reset: clear ALL local repos, scan history, settings & caches? (.env secrets are untouched unless deleted manually)',
+    { title: 'Factory Reset', confirmText: 'Continue', danger: true }
+  );
+  if (!confirmed) {
     return;
   }
-  const token = window.prompt('Type RESET to confirm clearing all CodePulse app data:');
+  const token = await safePromptDialog('Type RESET to confirm clearing all CodePulse app data:', '', {
+    title: 'Confirm Factory Reset',
+    confirmText: 'Reset App Data',
+    placeholder: 'RESET'
+  });
   if (token?.trim().toUpperCase() !== 'RESET') {
     showToast('info', 'Factory reset cancelled.');
     return;
@@ -1278,7 +1298,7 @@ export async function loadLegalDoc(docKey: string): Promise<void> {
 export async function openLegalReaderModal(docKey = 'privacyMd'): Promise<void> {
   const modal = document.getElementById('legalReaderModal') as HTMLDialogElement | null;
   await loadLegalDoc(docKey);
-  if (modal && !modal.open) modal.showModal();
+  safeShowModal(modal, { allowStacked: true });
 }
 
 export function stopDevicePolling(): void {

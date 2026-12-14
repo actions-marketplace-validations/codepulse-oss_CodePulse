@@ -465,7 +465,7 @@ Return ONLY valid JSON: { "findings": [ { "severity": "critical|high|medium|low"
         seenSynthKeys.add(dedupeKey);
         const blast = blastLookup(file);
         out.push({
-          id: `synth-${crypto.createHash('sha1').update(`${file}:${lineStart}:${f.title}`).digest('hex').slice(0, 10)}`,
+          id: `synth-${crypto.createHash('sha256').update(`${file}:${lineStart}:${f.title}`).digest('hex').slice(0, 10)}`,
           severity: (f.severity as FindingSeverity) ?? 'high',
           tier: mapSeverityToTier((f.severity as FindingSeverity) ?? 'high'),
           confidence: Math.max(0.65, Math.min(1, Number(f.confidence ?? 0.84))),
@@ -602,7 +602,7 @@ Return ONLY valid JSON: { "findings": [ { "severity": "critical|high|medium|low"
       const file = toPosixPath(f.file);
       const blast = blastLookup(file);
       findings.push({
-        id: `main-ai-${crypto.createHash('sha1').update(`${persona}:${file}:${f.line_start}:${f.title}`).digest('hex').slice(0, 10)}`,
+        id: `main-ai-${crypto.createHash('sha256').update(`${persona}:${file}:${f.line_start}:${f.title}`).digest('hex').slice(0, 10)}`,
         severity: (f.severity as FindingSeverity) ?? 'medium',
         tier: mapSeverityToTier((f.severity as FindingSeverity) ?? 'medium'),
         confidence: Number(f.confidence ?? 0.8),
@@ -901,7 +901,7 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
       const file = toPosixPath(item.file ?? base?.file ?? 'unknown');
       reconciledAll.push({
         ...(base ?? {
-          id: `v2-${crypto.createHash('sha1').update(`${file}:${item.line_start ?? 1}:${item.title ?? ''}`).digest('hex').slice(0, 10)}`,
+          id: `v2-${crypto.createHash('sha256').update(`${file}:${item.line_start ?? 1}:${item.title ?? ''}`).digest('hex').slice(0, 10)}`,
           severity: (item.severity as FindingSeverity) ?? 'medium',
           tier: mapSeverityToTier((item.severity as FindingSeverity) ?? 'medium'),
           confidence: Number(item.confidence ?? 0.88),
@@ -933,7 +933,7 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
       const file = toPosixPath(item.file ?? base?.file ?? 'unknown');
       reconciledAll.push({
         ...(base ?? {
-          id: `c2-${crypto.createHash('sha1').update(`${file}:${item.line_start ?? 1}:${item.title ?? ''}`).digest('hex').slice(0, 10)}`,
+          id: `c2-${crypto.createHash('sha256').update(`${file}:${item.line_start ?? 1}:${item.title ?? ''}`).digest('hex').slice(0, 10)}`,
           severity: (item.severity as FindingSeverity) ?? 'medium',
           tier: mapSeverityToTier((item.severity as FindingSeverity) ?? 'medium'),
           confidence: Number(item.confidence ?? 0.65),

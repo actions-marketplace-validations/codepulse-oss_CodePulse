@@ -1,6 +1,6 @@
 {
   "name": "@codepulse-oss/cli",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -30,10 +30,10 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
-    "@codepulse-oss/core": "^3.4.0",
-    "@codepulse-oss/github": "^3.4.0",
-    "@codepulse-oss/mcp": "^3.4.0",
-    "@codepulse-oss/web": "^3.4.0",
+    "@codepulse-oss/core": "^3.4.1",
+    "@codepulse-oss/github": "^3.4.1",
+    "@codepulse-oss/mcp": "^3.4.1",
+    "@codepulse-oss/web": "^3.4.1",
     "boxen": "^9.0.0",
     "figlet": "^1.13.0",
     "gradient-string": "^3.0.0",

@@ -180,7 +180,10 @@ export async function writeFileAtomic(
   const absDir = path.dirname(absTarget);
   await fs.mkdir(absDir, { recursive: true });
   const tempName = `.cp-tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`;
-  const tempPath = path.join(absDir, tempName);
+  const tempPath = path.resolve(absDir, path.basename(tempName));
+  if (!tempPath.startsWith(absDir + path.sep) && tempPath !== absDir) {
+    throw new Error('Atomic write temp path escaped target directory');
+  }
   if (typeof content === 'string') {
     await fs.writeFile(tempPath, content, 'utf8');
   } else {

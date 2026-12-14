@@ -252,7 +252,7 @@ test('CP3 modular CodePulseDatabase delegates repos, jobs, findings, prFeedback 
     const pulse = db.recordPulseScore({ repoId: repo.id, jobId: job.id, findings: db.getFindingsByJob(job.id) });
     assert.equal(pulse.highCount, 1);
     const backup = db.exportSanitizedBackup();
-    assert.equal(backup.schemaVersion, '3.4.0');
+    assert.equal(backup.schemaVersion, '3.4.1');
     assert.equal(db.optimizeDatabase().ok, true);
   } finally {
     db.close();

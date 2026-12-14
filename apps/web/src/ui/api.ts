@@ -8,24 +8,26 @@ export interface ToastAction {
   onClick: () => void | Promise<void>;
 }
 
-function promoteToastStackTopLayer(stack: HTMLElement): void {
+export function promoteToastStackTopLayer(stack?: HTMLElement | null): void {
+  const targetStack = stack ?? document.getElementById('toastStack');
+  if (!targetStack) return;
   const openDialogs = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'));
   const targetParent = openDialogs[openDialogs.length - 1] ?? document.body;
-  const pop = stack as HTMLElement & { showPopover?: () => void; hidePopover?: () => void };
+  const pop = targetStack as HTMLElement & { showPopover?: () => void; hidePopover?: () => void };
   // Reparent #toastStack into the topmost open <dialog> so showModal() inertness never blocks pointer events
-  if (stack.parentElement !== targetParent) {
-    if (typeof pop.hidePopover === 'function' && stack.matches(':popover-open')) {
+  if (targetStack.parentElement !== targetParent) {
+    if (typeof pop.hidePopover === 'function' && targetStack.matches(':popover-open')) {
       try {
         pop.hidePopover();
       } catch {
         // ignore
       }
     }
-    targetParent.appendChild(stack);
+    targetParent.appendChild(targetStack);
   }
   if (typeof pop.showPopover === 'function') {
     try {
-      if (stack.matches(':popover-open')) {
+      if (targetStack.matches(':popover-open')) {
         pop.hidePopover?.();
       }
       pop.showPopover();
@@ -163,8 +165,20 @@ export async function api<T = any>(url: string, opts: RequestInit = {}): Promise
     httpStatus?: number;
   };
   if (res.status === 401 && json?.errorCode === 'CODEPULSE_AUTH_REQUIRED') {
+    try {
+      document.querySelectorAll<HTMLElement>('[popover]:popover-open').forEach((el) => {
+        if (el.id !== 'toastStack' && el.tagName !== 'DIALOG') {
+          (el as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+        }
+      });
+    } catch {
+      // ignore unsupported popover-open selector
+    }
     const dlg = document.getElementById('authModal') as HTMLDialogElement | null;
-    if (dlg && !dlg.open) dlg.showModal();
+    if (dlg && !dlg.open) {
+      dlg.showModal();
+      promoteToastStackTopLayer();
+    }
   }
   if (!res.ok) {
     return {

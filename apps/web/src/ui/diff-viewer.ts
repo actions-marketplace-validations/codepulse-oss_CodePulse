@@ -1,6 +1,7 @@
 import { FileDiff, parseDiffFromFile } from '@pierre/diffs';
 import { api, showToast, withButtonLoading } from './api';
 import { iconSvg } from './icons';
+import { safePromptDialog, safeShowModal } from './modal-manager';
 import { logToRunnerTerminal } from './terminal-runner';
 import { escapeHtml, state, type FindingItem } from './types';
 
@@ -479,7 +480,7 @@ export async function openSplitDiffModal(findingId: string): Promise<void> {
   }
   if (titleEl) titleEl.textContent = 'Loading Diff...';
   body.innerHTML = '<div class="muted" style="padding:16px">Loading HEAD vs Working Tree diff...</div>';
-  modal.showModal();
+  safeShowModal(modal);
 
   const data = await api<SplitDiffResponse & { error?: string }>(`/api/findings/${encodeURIComponent(findingId)}/diff`);
   if (data.error) {
@@ -575,7 +576,10 @@ export async function revalidateFromDiff(findingId: string, btnEl?: HTMLElement 
 
 export async function suppressToBaseline(findingId: string, btnEl?: HTMLElement | null): Promise<void> {
   if (!state.selectedRepoId) return;
-  const reason = prompt('Team Baseline suppression rationale (audit trail):', 'Mitigated upstream / accepted risk');
+  const reason = await safePromptDialog('Team Baseline suppression rationale (audit trail):', 'Mitigated upstream / accepted risk', {
+    title: 'Suppress to Team Baseline',
+    confirmText: 'Save Suppression'
+  });
   if (!reason) return;
   await withButtonLoading(btnEl, async () => {
     const res = await api<{ error?: string }>(`/api/baseline/${encodeURIComponent(state.selectedRepoId!)}/suppress`, {

@@ -30,7 +30,7 @@ function readMcpPackageVersion(): string {
   } catch {
     // Fallback cleanly when bundled
   }
-  return '3.4.0';
+  return '3.4.1';
 }
 
 const MCP_PACKAGE_VERSION = readMcpPackageVersion();

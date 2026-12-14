@@ -256,6 +256,16 @@ export function upgradeSelectElement(select: HTMLSelectElement): void {
 export function initCustomSelects(root: Document | HTMLElement = document): void {
   if (!initializedGlobalListeners) {
     initializedGlobalListeners = true;
+    document.addEventListener(
+      'pointerdown',
+      (ev) => {
+        const target = ev.target as HTMLElement | null;
+        if (!target?.closest('.cp-select-wrap') && !target?.closest('.cp-select-menu')) {
+          closeCustomSelectMenus();
+        }
+      },
+      { passive: true, capture: true }
+    );
     document.addEventListener('click', (ev) => {
       const target = ev.target as HTMLElement | null;
       if (!target?.closest('.cp-select-wrap') && !target?.closest('.cp-select-menu')) {
