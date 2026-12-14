@@ -245,7 +245,7 @@ export async function commitAndPushBatchPrFix(
     for (const mf of options.modifiedFiles) {
       const abs = safeResolveInside(safeRoot, mf.file);
       await fs.mkdir(path.dirname(abs), { recursive: true });
-      await writeFileAtomic(abs, mf.content);
+      await writeFileAtomic(abs, mf.content, safeRoot);
     }
     await runCommand('git', ['add', '--', ...options.modifiedFiles.map((m) => m.file)], { cwd: safeRoot });
     const commitRes = await runCommand('git', ['commit', '-m', options.commitMessage], { cwd: safeRoot });
@@ -320,7 +320,7 @@ export async function commitAndPushBatchPrFix(
     for (const mf of options.modifiedFiles) {
       const abs = safeResolveInside(wtPath, mf.file);
       await fs.mkdir(path.dirname(abs), { recursive: true });
-      await writeFileAtomic(abs, mf.content);
+      await writeFileAtomic(abs, mf.content, wtPath);
     }
     await runCommand('git', ['add', '--', ...options.modifiedFiles.map((m) => m.file)], { cwd: wtPath });
     const commitRes = await runCommand('git', ['commit', '-m', options.commitMessage], { cwd: wtPath });

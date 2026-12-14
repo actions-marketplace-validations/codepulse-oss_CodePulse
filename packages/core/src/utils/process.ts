@@ -60,6 +60,59 @@ export async function killProcessTree(pid: number | undefined): Promise<void> {
  * Execute an external CLI command safely across Windows 10/11 and Linux/macOS
  * without shell injection or hanging child processes.
  */
+function resolveVerifiedSpawnBinary(command: string): string {
+  if (!command || command.includes('\0')) {
+    throw new Error('Invalid executable command');
+  }
+  const trimmed = command.trim();
+  const baseLower = path.basename(trimmed).toLowerCase();
+  if (!path.isAbsolute(trimmed)) {
+    switch (baseLower) {
+      case 'git':
+        return 'git';
+      case 'npm':
+        return 'npm';
+      case 'npm.cmd':
+        return 'npm.cmd';
+      case 'npx':
+        return 'npx';
+      case 'npx.cmd':
+        return 'npx.cmd';
+      case 'node':
+        return process.execPath;
+      case 'tsc':
+        return 'tsc';
+      case 'eslint':
+        return 'eslint';
+      case 'vitest':
+        return 'vitest';
+      case 'jest':
+        return 'jest';
+      case 'pytest':
+        return 'pytest';
+      case 'go':
+        return 'go';
+      case 'cargo':
+        return 'cargo';
+      case 'codepulse':
+        return 'codepulse';
+      default:
+        if (!/^[A-Za-z0-9._-]+$/.test(trimmed) || trimmed.includes('..')) {
+          throw new Error('Unsafe relative executable name rejected');
+        }
+        return trimmed;
+    }
+  }
+  const abs = path.resolve(trimmed);
+  if (abs === path.resolve(process.execPath)) {
+    return process.execPath;
+  }
+  if (!fsSync.existsSync(abs)) {
+    throw new Error(`Executable not found: ${abs}`);
+  }
+  return abs;
+}
+
 export function runCommand(
   command: string,
   args: string[],
@@ -78,16 +131,11 @@ export function runCommand(
     return Promise.reject(new DOMException('Command aborted', 'AbortError'));
   }
 
-  if (!command || command.includes('\0')) {
-    return Promise.reject(new Error('Invalid executable command'));
-  }
-  let safeCommand = path.isAbsolute(command) ? path.resolve(command) : command;
-  if (!path.isAbsolute(safeCommand)) {
-    if (!/^[A-Za-z0-9._-]+$/.test(safeCommand) || safeCommand.includes('..')) {
-      return Promise.reject(new Error('Unsafe relative executable name rejected'));
-    }
-  } else {
-    safeCommand = path.resolve(safeCommand);
+  let safeCommand: string;
+  try {
+    safeCommand = resolveVerifiedSpawnBinary(command);
+  } catch (err) {
+    return Promise.reject(err);
   }
   const safeArgs = args.map((a) => String(a).replace(/\0/g, ''));
   const resolvedCwdAbs = path.resolve(cwd);

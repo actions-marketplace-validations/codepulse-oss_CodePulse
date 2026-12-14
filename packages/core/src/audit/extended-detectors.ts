@@ -86,6 +86,61 @@ function hasNestedQuantifierRisk(src: string): boolean {
   return false;
 }
 
+function extractNewRegExpLiterals(content: string): Array<{ display: string; source: string; flags: string; index: number }> {
+  const results: Array<{ display: string; source: string; flags: string; index: number }> = [];
+  let cursor = 0;
+  while (cursor < content.length) {
+    const idx = content.indexOf('new RegExp', cursor);
+    if (idx === -1) break;
+    cursor = idx + 10;
+    const prev = idx > 0 ? content[idx - 1]! : ' ';
+    if (/[A-Za-z0-9_$]/.test(prev)) continue;
+    let p = cursor;
+    while (p < content.length && (content[p] === ' ' || content[p] === '\t' || content[p] === '\r' || content[p] === '\n')) p++;
+    if (content[p] !== '(') continue;
+    p++;
+    while (p < content.length && (content[p] === ' ' || content[p] === '\t' || content[p] === '\r' || content[p] === '\n')) p++;
+    const quote = content[p];
+    if (quote !== "'" && quote !== '"') continue;
+    p++;
+    const strStart = p;
+    let closed = false;
+    while (p < content.length && p - strStart <= 240) {
+      const ch = content[p]!;
+      if (ch === '\\') {
+        p += 2;
+        continue;
+      }
+      if (ch === '\n' || ch === '\r') break;
+      if (ch === quote) {
+        closed = true;
+        break;
+      }
+      p++;
+    }
+    if (!closed || p <= strStart) continue;
+    const source = content.slice(strStart, p);
+    p++;
+    let flags = '';
+    while (p < content.length && (content[p] === ' ' || content[p] === '\t')) p++;
+    if (content[p] === ',') {
+      p++;
+      while (p < content.length && (content[p] === ' ' || content[p] === '\t')) p++;
+      const fq = content[p];
+      if (fq === "'" || fq === '"') {
+        p++;
+        const fStart = p;
+        while (p < content.length && p - fStart <= 8 && /[gimsuy]/.test(content[p]!)) p++;
+        if (content[p] === fq) {
+          flags = content.slice(fStart, p);
+        }
+      }
+    }
+    results.push({ display: content.slice(idx, Math.min(content.length, p + 1)), source, flags, index: idx });
+  }
+  return results;
+}
+
 export async function scanContentForRedosDiagnostics(
   relFile: string,
   content: string
@@ -102,15 +157,9 @@ export async function scanContentForRedosDiagnostics(
       candidateRegexes.push({ display, source: src, flags, index: m.index ?? 0 });
     }
   }
-  const newRegExpSingle = /\bnew\s+RegExp\s*\(\s*'((?:[^'\\]|\\.){1,240})'\s*(?:,\s*'([gimsuy]{0,8})')?\s*\)/g;
-  const newRegExpDouble = /\bnew\s+RegExp\s*\(\s*"((?:[^"\\]|\\.){1,240})"\s*(?:,\s*"([gimsuy]{0,8})")?\s*\)/g;
-  for (const rx of [newRegExpSingle, newRegExpDouble]) {
-    for (const m of content.matchAll(rx)) {
-      const src = m[1] ?? '';
-      const flags = m[2] ?? '';
-      if (hasNestedQuantifierRisk(src)) {
-        candidateRegexes.push({ display: m[0], source: src, flags, index: m.index ?? 0 });
-      }
+  for (const item of extractNewRegExpLiterals(content)) {
+    if (hasNestedQuantifierRisk(item.source)) {
+      candidateRegexes.push(item);
     }
   }
   const out: NormalizedDiagnostic[] = [];

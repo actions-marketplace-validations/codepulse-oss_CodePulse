@@ -169,9 +169,10 @@ export async function saveMarkdownReport(options: {
   } = options;
 
   const targetName = relativeTarget ?? renderExportFilename(filenameTemplate, context);
-  const absTarget = safeResolveInside(path.resolve(exportRoot), targetName);
+  const safeRoot = path.resolve(exportRoot);
+  const absTarget = safeResolveInside(safeRoot, targetName);
   const markdown = renderReviewMarkdown(output, context);
-  await writeFileAtomic(absTarget, markdown);
+  await writeFileAtomic(absTarget, markdown, safeRoot);
   return absTarget;
 }
 

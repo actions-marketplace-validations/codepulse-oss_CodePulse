@@ -162,7 +162,7 @@ minimal replacement lines
       throw new Error(`Patch rejected by fix-review verifier: ${fixReview.reasons.join('; ')}`);
     }
 
-    await writeFileAtomic(targetFileAbs, patchedContent);
+    await writeFileAtomic(targetFileAbs, patchedContent, worktreePath);
 
     const { passed, output } = await runWorktreeValidation(worktreePath, req.validationCommand);
 
@@ -434,10 +434,10 @@ minimal replacement lines
           continue;
         }
 
-        await writeFileAtomic(wtFileAbs, nextContent);
+        await writeFileAtomic(wtFileAbs, nextContent, worktreePath);
         const checkRes = await runWorktreeValidation(worktreePath, req.validationCommand);
         if (!checkRes.passed) {
-          await writeFileAtomic(wtFileAbs, beforeThisPatch);
+          await writeFileAtomic(wtFileAbs, beforeThisPatch, worktreePath);
           skippedFindings.push({
             findingId: finding.id,
             file: fileRel,

@@ -92,12 +92,15 @@ export function toNativePath(inputPath: string): string {
  * Resolve a target path and verify it stays strictly inside `rootDir`.
  * Throws an Error on path traversal (`..`, null bytes, drive escape, or symlink escape).
  */
+function normalizeWinDriveLetter(p: string): string {
+  return process.platform === 'win32' && /^[a-z]:/.test(p) ? p[0]!.toUpperCase() + p.slice(1) : p;
+}
+
 export function safeResolveInside(rootDir: string, targetPath: string): string {
   if (!targetPath || targetPath.includes('\0')) {
     throw new Error('Invalid path: empty or contains null byte');
   }
-  const normalizeWinDrive = (p: string): string =>
-    process.platform === 'win32' && /^[a-z]:/.test(p) ? p[0]!.toUpperCase() + p.slice(1) : p;
+  const normalizeWinDrive = normalizeWinDriveLetter;
 
   const resolvedRoot = normalizeWinDrive(path.resolve(rootDir));
   const normalizedInput = normalizeWinDrive(path.isAbsolute(targetPath) ? path.resolve(targetPath) : targetPath);
@@ -174,15 +177,24 @@ export async function writeFileAtomic(
   if (!filePath || filePath.includes('\0')) {
     throw new Error('Invalid target file path');
   }
-  const dir = path.dirname(path.resolve(filePath));
-  const root = allowedRoot ? path.resolve(allowedRoot) : dir;
+  const resolvedAllowedRoot = allowedRoot ? normalizeWinDriveLetter(path.resolve(allowedRoot)) : null;
+  const dir = normalizeWinDriveLetter(path.dirname(path.resolve(filePath)));
+  const root = resolvedAllowedRoot ?? dir;
   const absTarget = safeResolveInside(root, path.resolve(filePath));
   const absDir = path.dirname(absTarget);
   await fs.mkdir(absDir, { recursive: true });
   const tempName = `.cp-tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`;
-  const tempPath = path.resolve(absDir, path.basename(tempName));
-  if (!tempPath.startsWith(absDir + path.sep) && tempPath !== absDir) {
-    throw new Error('Atomic write temp path escaped target directory');
+  const tempPath = normalizeWinDriveLetter(path.resolve(absDir, path.basename(tempName)));
+  if (resolvedAllowedRoot) {
+    const rootWithSep = resolvedAllowedRoot.endsWith(path.sep) ? resolvedAllowedRoot : resolvedAllowedRoot + path.sep;
+    if (!tempPath.startsWith(rootWithSep)) {
+      throw new Error(`Atomic write temp path escapes allowed root: ${tempPath}`);
+    }
+  } else {
+    const dirWithSep = absDir.endsWith(path.sep) ? absDir : absDir + path.sep;
+    if (!tempPath.startsWith(dirWithSep)) {
+      throw new Error('Atomic write temp path escaped target directory');
+    }
   }
   if (typeof content === 'string') {
     await fs.writeFile(tempPath, content, 'utf8');

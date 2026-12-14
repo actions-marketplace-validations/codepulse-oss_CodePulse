@@ -161,7 +161,7 @@ export async function persistGitHubAppCredentialsToEnv(
   process.env.GITHUB_WEBHOOK_SECRET = creds.webhookSecret;
   process.env.GITHUB_APP_PRIVATE_KEY = creds.privateKey;
 
-  await writeFileAtomic(absPath, outLines.filter((l, idx, arr) => idx < arr.length - 1 || l !== '').join('\n') + '\n');
+  await writeFileAtomic(absPath, outLines.filter((l, idx, arr) => idx < arr.length - 1 || l !== '').join('\n') + '\n', path.dirname(absPath));
 }
 
 /**
