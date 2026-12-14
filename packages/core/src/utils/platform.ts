@@ -182,15 +182,19 @@ export async function writeFileAtomic(
   const candidate = path.resolve(filePath);
   const relTarget = path.isAbsolute(filePath) ? path.relative(safeRoot, candidate) : filePath;
   const absTarget = path.resolve(safeRoot, relTarget);
-  if (absTarget !== safeRoot && !absTarget.startsWith(rootPrefix)) {
+  if (!absTarget.startsWith(rootPrefix)) {
     throw new Error(`Path traversal blocked: "${filePath}" escapes "${safeRoot}"`);
   }
   const relDir = path.relative(safeRoot, path.dirname(absTarget));
   const absDir = path.resolve(safeRoot, relDir);
-  if (absDir !== safeRoot && !absDir.startsWith(rootPrefix)) {
-    throw new Error(`Atomic write directory escapes allowed root: ${absDir}`);
+  if (absDir === safeRoot) {
+    await fs.mkdir(safeRoot, { recursive: true });
+  } else {
+    if (!absDir.startsWith(rootPrefix)) {
+      throw new Error(`Atomic write directory escapes allowed root: ${absDir}`);
+    }
+    await fs.mkdir(absDir, { recursive: true });
   }
-  await fs.mkdir(absDir, { recursive: true });
   const tempName = path.basename(`.cp-tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`);
   const tempPath = path.resolve(safeRoot, relDir, tempName);
   if (!tempPath.startsWith(rootPrefix)) {
