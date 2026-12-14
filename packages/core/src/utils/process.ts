@@ -65,52 +65,97 @@ function resolveVerifiedSpawnBinary(command: string): string {
     throw new Error('Invalid executable command');
   }
   const trimmed = command.trim();
-  const baseLower = path.basename(trimmed).toLowerCase();
-  if (!path.isAbsolute(trimmed)) {
-    switch (baseLower) {
-      case 'git':
-        return 'git';
-      case 'npm':
-        return 'npm';
-      case 'npm.cmd':
-        return 'npm.cmd';
-      case 'npx':
-        return 'npx';
-      case 'npx.cmd':
-        return 'npx.cmd';
-      case 'node':
-        return process.execPath;
-      case 'tsc':
-        return 'tsc';
-      case 'eslint':
-        return 'eslint';
-      case 'vitest':
-        return 'vitest';
-      case 'jest':
-        return 'jest';
-      case 'pytest':
-        return 'pytest';
-      case 'go':
-        return 'go';
-      case 'cargo':
-        return 'cargo';
-      case 'codepulse':
-        return 'codepulse';
-      default:
-        if (!/^[A-Za-z0-9._-]+$/.test(trimmed) || trimmed.includes('..')) {
-          throw new Error('Unsafe relative executable name rejected');
-        }
-        return trimmed;
-    }
-  }
-  const abs = path.resolve(trimmed);
-  if (abs === path.resolve(process.execPath)) {
+  if (path.isAbsolute(trimmed) && path.resolve(trimmed) === path.resolve(process.execPath)) {
     return process.execPath;
   }
-  if (!fsSync.existsSync(abs)) {
-    throw new Error(`Executable not found: ${abs}`);
+  const baseLower = path.basename(trimmed).toLowerCase();
+  switch (baseLower) {
+    case 'git':
+      return 'git';
+    case 'git.exe':
+      return 'git.exe';
+    case 'npm':
+      return 'npm';
+    case 'npm.cmd':
+      return 'npm.cmd';
+    case 'npx':
+      return 'npx';
+    case 'npx.cmd':
+      return 'npx.cmd';
+    case 'pnpm':
+      return 'pnpm';
+    case 'pnpm.cmd':
+      return 'pnpm.cmd';
+    case 'yarn':
+      return 'yarn';
+    case 'yarn.cmd':
+      return 'yarn.cmd';
+    case 'bun':
+      return 'bun';
+    case 'node':
+    case 'node.exe':
+      return process.execPath;
+    case 'tsc':
+      return 'tsc';
+    case 'tsc.cmd':
+      return 'tsc.cmd';
+    case 'eslint':
+      return 'eslint';
+    case 'eslint.cmd':
+      return 'eslint.cmd';
+    case 'vitest':
+      return 'vitest';
+    case 'vitest.cmd':
+      return 'vitest.cmd';
+    case 'jest':
+      return 'jest';
+    case 'jest.cmd':
+      return 'jest.cmd';
+    case 'pytest':
+      return 'pytest';
+    case 'go':
+      return 'go';
+    case 'cargo':
+      return 'cargo';
+    case 'codepulse':
+      return 'codepulse';
+    case 'oxlint':
+      return 'oxlint';
+    case 'gh':
+      return 'gh';
+    case 'where':
+      return 'where';
+    case 'where.exe':
+      return 'where.exe';
+    case 'which':
+      return 'which';
+    case 'trivy':
+      return 'trivy';
+    case 'checkov':
+      return 'checkov';
+    case 'opengrep':
+      return 'opengrep';
+    case 'semgrep':
+      return 'semgrep';
+    case 'gitleaks':
+      return 'gitleaks';
+    case 'python':
+      return 'python';
+    case 'python3':
+      return 'python3';
+    case 'pip':
+      return 'pip';
+    case 'pip3':
+      return 'pip3';
+    case 'mvn':
+      return 'mvn';
+    case 'gradle':
+      return 'gradle';
+    case 'dotnet':
+      return 'dotnet';
+    default:
+      throw new Error(`Unsafe or unrecognized executable rejected: ${baseLower}`);
   }
-  return abs;
 }
 
 export function runCommand(

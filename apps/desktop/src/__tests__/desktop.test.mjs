@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import esbuild from 'esbuild';
-import { runCommand } from '@codepulse-oss/core';
+import spawn from 'cross-spawn';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(__dirname, '../..');
@@ -35,10 +35,31 @@ test('Desktop bundle contains main.cjs, preload.cjs, icons, Cockpit UI, and Tree
         );
 
   if (process.platform === 'win32' || process.env.DISPLAY) {
-    const res = await runCommand(electronBin, ['.', '--smoke-test'], {
-      cwd: desktopRoot,
-      timeoutMs: 25_000,
-      env: { ...process.env, CODEPULSE_DESKTOP_SMOKE: '1', CODEPULSE_PORT: '0' }
+    const res = await new Promise((resolve, reject) => {
+      const child = spawn(electronBin, ['.', '--smoke-test'], {
+        cwd: desktopRoot,
+        shell: false,
+        windowsHide: true,
+        env: { ...process.env, CODEPULSE_DESKTOP_SMOKE: '1', CODEPULSE_PORT: '0' },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      const out = [];
+      const err = [];
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+        reject(new Error('Electron smoke test timed out'));
+      }, 25_000);
+      child.stdout?.on('data', (c) => out.push(c));
+      child.stderr?.on('data', (c) => err.push(c));
+      child.on('error', (e) => { clearTimeout(timer); reject(e); });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve({
+          exitCode: code ?? 1,
+          stdout: Buffer.concat(out).toString('utf8'),
+          stderr: Buffer.concat(err).toString('utf8')
+        });
+      });
     });
     assert.equal(res.exitCode, 0, `Electron smoke test failed: ${res.stderr} ${res.stdout}`);
     assert.ok(res.stdout.includes('DESKTOP_SMOKE_OK'));

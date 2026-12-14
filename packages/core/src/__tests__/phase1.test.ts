@@ -31,7 +31,7 @@ test('Platform security: path traversal is blocked and secrets are masked', asyn
     assert.throws(() => safeResolveInside(tmpRoot, 'bad\0file.md'), /null byte/);
 
     const atomicPath = path.join(tmpRoot, 'atomic.txt');
-    await writeFileAtomic(atomicPath, 'hello codepulse');
+    await writeFileAtomic(atomicPath, 'hello codepulse', tmpRoot);
     assert.equal(await fs.readFile(atomicPath, 'utf8'), 'hello codepulse');
 
     assert.equal(toPosixPath('src\\auth\\login.ts'), 'src/auth/login.ts');

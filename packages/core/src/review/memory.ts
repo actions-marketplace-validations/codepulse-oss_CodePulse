@@ -72,7 +72,7 @@ export async function addIgnoredPattern(
   };
 
   store.rules.push(entry);
-  await writeJsonAtomic(getMemoryFilePath(repoPath), store);
+  await writeJsonAtomic(getMemoryFilePath(repoPath), store, repoPath);
   return entry;
 }
 
@@ -81,7 +81,7 @@ export async function removeIgnoredPattern(repoPath: string, ruleId: string): Pr
   const before = store.rules.length;
   store.rules = store.rules.filter((r) => r.id !== ruleId);
   if (store.rules.length === before) return false;
-  await writeJsonAtomic(getMemoryFilePath(repoPath), store);
+  await writeJsonAtomic(getMemoryFilePath(repoPath), store, repoPath);
   return true;
 }
 

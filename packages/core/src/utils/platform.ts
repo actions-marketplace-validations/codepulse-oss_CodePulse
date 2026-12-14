@@ -172,29 +172,29 @@ export async function resolveContainedRealPath(baseDir: string, targetPath: stri
 export async function writeFileAtomic(
   filePath: string,
   content: string | Uint8Array,
-  allowedRoot?: string
+  allowedRoot: string
 ): Promise<void> {
-  if (!filePath || filePath.includes('\0')) {
+  if (!filePath || filePath.includes('\0') || !allowedRoot || allowedRoot.includes('\0')) {
     throw new Error('Invalid target file path');
   }
-  const resolvedAllowedRoot = allowedRoot ? normalizeWinDriveLetter(path.resolve(allowedRoot)) : null;
-  const dir = normalizeWinDriveLetter(path.dirname(path.resolve(filePath)));
-  const root = resolvedAllowedRoot ?? dir;
-  const absTarget = safeResolveInside(root, path.resolve(filePath));
-  const absDir = path.dirname(absTarget);
+  const safeRoot = path.resolve(allowedRoot);
+  const rootPrefix = safeRoot.endsWith(path.sep) ? safeRoot : safeRoot + path.sep;
+  const candidate = path.resolve(filePath);
+  const relTarget = path.isAbsolute(filePath) ? path.relative(safeRoot, candidate) : filePath;
+  const absTarget = path.resolve(safeRoot, relTarget);
+  if (absTarget !== safeRoot && !absTarget.startsWith(rootPrefix)) {
+    throw new Error(`Path traversal blocked: "${filePath}" escapes "${safeRoot}"`);
+  }
+  const relDir = path.relative(safeRoot, path.dirname(absTarget));
+  const absDir = path.resolve(safeRoot, relDir);
+  if (absDir !== safeRoot && !absDir.startsWith(rootPrefix)) {
+    throw new Error(`Atomic write directory escapes allowed root: ${absDir}`);
+  }
   await fs.mkdir(absDir, { recursive: true });
-  const tempName = `.cp-tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`;
-  const tempPath = normalizeWinDriveLetter(path.resolve(absDir, path.basename(tempName)));
-  if (resolvedAllowedRoot) {
-    const rootWithSep = resolvedAllowedRoot.endsWith(path.sep) ? resolvedAllowedRoot : resolvedAllowedRoot + path.sep;
-    if (!tempPath.startsWith(rootWithSep)) {
-      throw new Error(`Atomic write temp path escapes allowed root: ${tempPath}`);
-    }
-  } else {
-    const dirWithSep = absDir.endsWith(path.sep) ? absDir : absDir + path.sep;
-    if (!tempPath.startsWith(dirWithSep)) {
-      throw new Error('Atomic write temp path escaped target directory');
-    }
+  const tempName = path.basename(`.cp-tmp-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`);
+  const tempPath = path.resolve(safeRoot, relDir, tempName);
+  if (!tempPath.startsWith(rootPrefix)) {
+    throw new Error(`Atomic write temp path escapes allowed root: ${tempPath}`);
   }
   if (typeof content === 'string') {
     await fs.writeFile(tempPath, content, 'utf8');
@@ -222,7 +222,7 @@ export async function writeFileAtomic(
 export async function writeJsonAtomic(
   filePath: string,
   data: unknown,
-  allowedRoot?: string
+  allowedRoot: string
 ): Promise<void> {
   await writeFileAtomic(filePath, JSON.stringify(data, null, 2) + '\n', allowedRoot);
 }
@@ -281,7 +281,8 @@ export async function persistEnvVariables(
 
   await writeFileAtomic(
     absPath,
-    outLines.filter((l, idx, arr) => idx < arr.length - 1 || l !== '').join('\n') + '\n'
+    outLines.filter((l, idx, arr) => idx < arr.length - 1 || l !== '').join('\n') + '\n',
+    path.dirname(absPath)
   );
 }
 
