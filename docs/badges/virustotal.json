@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "VirusTotal Windows",
-  "message": "1/56 clean (v3.4.1)",
-  "color": "orange"
+  "message": "0/47 clean (v3.4.1)",
+  "color": "brightgreen"
 }
