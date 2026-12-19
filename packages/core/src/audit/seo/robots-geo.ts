@@ -115,7 +115,7 @@ export function evaluateAiBotPolicyMatrix(robotsText: string): AiCrawlerPolicyEn
 export function buildSearchVsTrainingRobotsPreset(siteUrl = 'https://example.com'): string {
   const cleanBase = trimTrailingSlashes(siteUrl);
   return [
-    '# CodePulse Recommended Policy: Allow AI Search Citations + Block Bulk Training Scrapers',
+    '# Recommended Policy: Allow AI Search Citations + Block Bulk Training Scrapers',
     'User-agent: *',
     'Allow: /',
     'Disallow: /api/',

@@ -27,7 +27,10 @@ import {
   computeWeightedPageRank,
   createPreFixSnapshot,
   detectArchitectureLayerViolations,
+  discoverModels,
   estimateScanBudget,
+  getRegisteredProvidersSorted,
+  searchProvidersAndModels,
   estimateScanPreFlight,
   explainFindingLikeImNew,
   fetchOfficialCveRecord,
@@ -882,11 +885,17 @@ export function registerSettingsVaultRoutes(
 
     const prefix = profileEnvPrefix(target.id);
     const savedKey = process.env[`${prefix}_KEY`];
+    const providerKeyEnv = AI_PROVIDER_KEY_ENV[target.provider];
     const updates: Record<string, string | undefined> = {
       CODEPULSE_AI_PROVIDER: target.provider,
       CODEPULSE_AI_MODEL: target.model,
       ...(target.baseUrl ? { CODEPULSE_AI_BASE_URL: target.baseUrl } : {}),
-      ...(savedKey ? { CODEPULSE_AI_API_KEY: savedKey, [AI_PROVIDER_KEY_ENV[target.provider]]: savedKey } : {})
+      ...(savedKey
+        ? {
+            CODEPULSE_AI_API_KEY: savedKey,
+            ...(providerKeyEnv ? { [providerKeyEnv]: savedKey } : {})
+          }
+        : {})
     };
     await persistSecretsRecord(updates);
 
@@ -921,7 +930,40 @@ export function registerSettingsVaultRoutes(
   });
 
   app.get('/api/settings/models', async () => {
-    return { models: CURATED_AI_MODELS };
+    return {
+      models: CURATED_AI_MODELS,
+      providers: getRegisteredProvidersSorted()
+    };
+  });
+
+  app.get('/api/ai/catalog', async (request) => {
+    const qObj = (request.query ?? {}) as {
+      refresh?: string;
+      q?: string;
+      provider?: string;
+      freeOnly?: string;
+    };
+    const refresh = qObj.refresh === '1' || qObj.refresh === 'true';
+    const freeOnly = qObj.freeOnly === '1' || qObj.freeOnly === 'true';
+    const catalog = await discoverModels({
+      refresh,
+      airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
+      fetchImpl: options.fetchImpl
+    });
+    const filtered = searchProvidersAndModels(catalog, qObj.q ?? '', {
+      providerId: qObj.provider || undefined,
+      freeOnly
+    });
+    return {
+      providers: filtered.providers,
+      freeModels: filtered.freeModels,
+      paidModels: filtered.paidModels,
+      totalModels: filtered.allModels.length,
+      freeCount: filtered.freeModels.length,
+      paidCount: filtered.paidModels.length,
+      cacheUpdatedAt: catalog.cacheUpdatedAt,
+      fromCache: catalog.fromCache
+    };
   });
 
   app.post('/api/settings/test-ai', async (request) => {

@@ -31,6 +31,11 @@ export const BOOLEAN_FLAGS = new Set([
   'no-pglite',
   'redact',
   'no-dast',
+  'free',
+  'refresh-models',
+  'authorized',
+  'include-build-artifacts',
+  'verify-live-secrets',
   'help',
   'version'
 ]);

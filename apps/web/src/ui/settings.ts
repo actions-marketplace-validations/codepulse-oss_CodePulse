@@ -1076,7 +1076,8 @@ export function populateModelDropdown(providerId: string, selectId: string, cust
   const providerEl = document.getElementById(providerId) as HTMLSelectElement | null;
   const sel = document.getElementById(selectId) as HTMLSelectElement | null;
   if (!providerEl || !sel) return;
-  const models = state.modelCatalog[providerEl.value] || ['gemini-2.5-pro'];
+  const rawModels = state.modelCatalog[providerEl.value] || ['gemini-2.5-pro'];
+  const models = [...rawModels].sort(alphaCompare);
   sel.innerHTML =
     models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') +
     '<option value="__custom__">Custom model...</option>';
@@ -1102,6 +1103,171 @@ export function toggleCustomModel(selectId: string, customId: string): void {
 export function getSelectedModelValue(selectId: string, customId: string): string {
   const sel = (document.getElementById(selectId) as HTMLSelectElement | null)?.value || '';
   return sel === '__custom__' ? ((document.getElementById(customId) as HTMLInputElement | null)?.value.trim() || '') : sel;
+}
+
+interface UiCatalogProvider {
+  id: string;
+  name: string;
+  hasFreeTier?: boolean;
+  isLocal?: boolean;
+  defaultModels?: string[];
+}
+
+interface UiCatalogModel {
+  id: string;
+  fullId: string;
+  displayName: string;
+  providerId: string;
+  providerName: string;
+  isFree: boolean;
+  freeTierKind: 'zero_cost' | 'free_tier' | 'local' | 'paid';
+  contextWindow?: number;
+  supportsVision?: boolean;
+  supportsReasoning?: boolean;
+}
+
+let cachedUniversalCatalog: {
+  providers: UiCatalogProvider[];
+  freeModels: UiCatalogModel[];
+  paidModels: UiCatalogModel[];
+} = { providers: [], freeModels: [], paidModels: [] };
+
+const alphaCompare = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+
+function populateProviderSelectsFromCatalog(providers: UiCatalogProvider[]): void {
+  if (!providers || providers.length === 0) return;
+  const sorted = [...providers].sort((a, b) => alphaCompare(a.name, b.name));
+  for (const selId of ['dialProvider', 'quickAiProvider', 'wizProvider']) {
+    const sel = document.getElementById(selId) as HTMLSelectElement | null;
+    if (!sel) continue;
+    const prev = sel.value;
+    sel.innerHTML = sorted
+      .map((p) => {
+        const suffix = p.isLocal ? ' · Local' : p.hasFreeTier ? ' · Free Tier' : '';
+        return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${suffix}</option>`;
+      })
+      .join('');
+    if (prev && sorted.some((p) => p.id === prev)) sel.value = prev;
+    else if (prev === 'openrouter' && sorted.some((p) => p.id === 'open_router')) sel.value = 'open_router';
+    else if (prev === 'github-models' && sorted.some((p) => p.id === 'github_models')) sel.value = 'github_models';
+    else if (prev === 'openai-compatible' && sorted.some((p) => p.id === 'openai_custom')) sel.value = 'openai_custom';
+  }
+}
+
+function modelRowHtml(m: UiCatalogModel): string {
+  const badge =
+    m.freeTierKind === 'local'
+      ? '<span class="pill pill-sm">LOCAL</span>'
+      : m.freeTierKind === 'zero_cost'
+        ? '<span class="pill pill-sm pill-ok">FREE</span>'
+        : m.freeTierKind === 'free_tier'
+          ? '<span class="pill pill-sm pill-accent">FREE TIER</span>'
+          : '';
+  const ctx = m.contextWindow ? `<span class="muted" style="font-size:10px">${Math.round(m.contextWindow / 1000)}k</span>` : '';
+  return `<button type="button" class="btn btn-xs btn-ghost" style="width:100%;justify-content:space-between;text-align:left;padding:5px 8px;border-bottom:1px solid var(--border-subtle,rgba(148,163,184,0.16))" onclick="selectCatalogModelUi('${escapeHtml(m.providerId)}','${escapeHtml(m.id)}')">
+    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${escapeHtml(m.displayName)}</strong> <span class="muted" style="font-size:11px">· ${escapeHtml(m.providerName)}</span></span>
+    <span style="display:flex;gap:4px;align-items:center;flex-shrink:0">${ctx}${badge}</span>
+  </button>`;
+}
+
+export function renderModelBrowserUi(): void {
+  const searchEl = document.getElementById('modelBrowserSearch') as HTMLInputElement | null;
+  const freeOnlyEl = document.getElementById('modelBrowserFreeOnly') as HTMLInputElement | null;
+  const countsEl = document.getElementById('modelBrowserCounts');
+  const freeBox = document.getElementById('modelBrowserFreeSection');
+  const paidBox = document.getElementById('modelBrowserPaidSection');
+  if (!freeBox || !paidBox || !countsEl) return;
+
+  const q = (searchEl?.value || '').trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  const freeOnly = Boolean(freeOnlyEl?.checked);
+
+  const matchModel = (m: UiCatalogModel) => {
+    if (tokens.length === 0) return true;
+    const hay = `${m.id} ${m.fullId} ${m.displayName} ${m.providerId} ${m.providerName} ${m.isFree ? 'free' : 'paid'} ${m.freeTierKind === 'local' ? 'local' : ''} ${m.supportsVision ? 'vision' : ''} ${m.supportsReasoning ? 'reasoning' : ''} code`.toLowerCase();
+    return tokens.every((t) => {
+      if (t === 'free') return m.isFree;
+      if (t === 'local') return m.freeTierKind === 'local';
+      if (t === 'vision') return Boolean(m.supportsVision);
+      if (t === 'reasoning') return Boolean(m.supportsReasoning);
+      return hay.includes(t);
+    });
+  };
+
+  const freeList = cachedUniversalCatalog.freeModels.filter(matchModel).sort((a, b) => alphaCompare(a.displayName, b.displayName));
+  const paidList = freeOnly
+    ? []
+    : cachedUniversalCatalog.paidModels.filter(matchModel).sort((a, b) => alphaCompare(a.displayName, b.displayName));
+
+  countsEl.textContent = `${cachedUniversalCatalog.providers.length} providers · Free Models (${freeList.length}) · Paid / Standard Models (${paidList.length}) · Sorted A → Z`;
+
+  freeBox.innerHTML =
+    `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Free Models (${freeList.length})</div>` +
+    `<div style="max-height:190px;overflow:auto;border:1px solid var(--border-subtle,rgba(148,163,184,0.22));border-radius:8px">` +
+    (freeList.length > 0 ? freeList.slice(0, 120).map(modelRowHtml).join('') : '<div class="muted" style="padding:8px;font-size:12px">No matching free models.</div>') +
+    `</div>`;
+
+  if (freeOnly) {
+    paidBox.innerHTML = '';
+  } else {
+    paidBox.innerHTML =
+      `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Paid / Standard Models (${paidList.length})</div>` +
+      `<div style="max-height:190px;overflow:auto;border:1px solid var(--border-subtle,rgba(148,163,184,0.22));border-radius:8px">` +
+      (paidList.length > 0 ? paidList.slice(0, 120).map(modelRowHtml).join('') : '<div class="muted" style="padding:8px;font-size:12px">No matching paid/standard models.</div>') +
+      `</div>`;
+  }
+}
+
+export function clearModelBrowserSearchUi(): void {
+  const searchEl = document.getElementById('modelBrowserSearch') as HTMLInputElement | null;
+  if (searchEl) searchEl.value = '';
+  renderModelBrowserUi();
+}
+
+export function selectCatalogModelUi(providerId: string, modelId: string): void {
+  const pEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
+  if (pEl) pEl.value = providerId;
+  populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', modelId);
+  showToast('ok', `Selected ${providerId}/${modelId}`);
+}
+
+export async function refreshUniversalModelCatalogUi(btnEl?: HTMLElement | null, refresh = true): Promise<void> {
+  const run = async () => {
+    const res = await api<{
+      providers?: UiCatalogProvider[];
+      freeModels?: UiCatalogModel[];
+      paidModels?: UiCatalogModel[];
+    }>(`/api/ai/catalog${refresh ? '?refresh=1' : ''}`);
+    if (!res || !Array.isArray(res.providers)) return;
+    cachedUniversalCatalog = {
+      providers: res.providers,
+      freeModels: res.freeModels || [],
+      paidModels: res.paidModels || []
+    };
+    const grouped: Record<string, string[]> = {};
+    for (const m of [...cachedUniversalCatalog.freeModels, ...cachedUniversalCatalog.paidModels]) {
+      if (!grouped[m.providerId]) grouped[m.providerId] = [];
+      if (!grouped[m.providerId]!.includes(m.id)) grouped[m.providerId]!.push(m.id);
+    }
+    for (const p of cachedUniversalCatalog.providers) {
+      if (grouped[p.id]) {
+        state.modelCatalog[p.id] = grouped[p.id]!.sort(alphaCompare);
+      } else if (p.defaultModels?.length) {
+        state.modelCatalog[p.id] = [...p.defaultModels].sort(alphaCompare);
+      }
+    }
+    populateProviderSelectsFromCatalog(cachedUniversalCatalog.providers);
+    renderModelBrowserUi();
+  };
+  if (btnEl) {
+    await withButtonLoading(btnEl, async () => {
+      await run();
+      showToast('ok', `Refreshed ${cachedUniversalCatalog.providers.length} providers & ${cachedUniversalCatalog.freeModels.length} free models.`);
+    });
+  } else {
+    await run();
+  }
 }
 
 export async function clearCacheStorageUi(btnEl?: HTMLElement | null): Promise<void> {

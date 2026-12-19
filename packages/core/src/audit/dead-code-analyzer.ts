@@ -130,12 +130,85 @@ export async function analyzeDeadCodeAndUnusedDeps(
     // non-Node repo or workspace root without dependencies
   }
 
+  // Trace HTML/template asset entrypoints (`<script src>`, `<link rel="modulepreload|stylesheet">`) and vercel.json routes
+  const htmlEntrypoints = new Set<string>();
+  const allFileLowerMap = new Map<string, string>();
+  for (const rf of repoFiles) allFileLowerMap.set(rf.toLowerCase(), rf);
+
+  const registerAssetRef = (sourceFile: string, rawRef: string): void => {
+    const cleanRef = rawRef.split(/[?#]/)[0]?.trim();
+    if (!cleanRef || /^(?:https?:|data:|\/\/|javascript:|mailto:)/i.test(cleanRef)) return;
+    const baseDir = path.posix.dirname(sourceFile);
+    const candidates = cleanRef.startsWith('/')
+      ? [cleanRef.replace(/^\/+/, ''), `public/${cleanRef.replace(/^\/+/, '')}`]
+      : [
+          path.posix.normalize(path.posix.join(baseDir, cleanRef)),
+          cleanRef.replace(/^\.\//, ''),
+          `public/${cleanRef.replace(/^\.\//, '')}`
+        ];
+    for (const c of candidates) {
+      const normalized = toPosixPath(c).replace(/^\/+/, '');
+      const match = allFileLowerMap.get(normalized.toLowerCase());
+      if (match) {
+        htmlEntrypoints.add(match);
+        importedFiles.add(match);
+      }
+    }
+  };
+
+  // Scan HTML/template files + vercel.json on disk (even if not in AstNodeRecord list)
+  try {
+    const allDiskEntries = await fs.readdir(repoPath, { withFileTypes: true }).catch(() => []);
+    for (const entry of allDiskEntries) {
+      if (!entry.isFile()) continue;
+      if (/\.(?:html?|astro|svelte|vue)$/i.test(entry.name)) {
+        const htmlRaw = await fs.readFile(path.join(repoPath, entry.name), 'utf8').catch(() => '');
+        for (const m of htmlRaw.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+          if (m[1]) registerAssetRef(entry.name, m[1]);
+        }
+        for (const m of htmlRaw.matchAll(/<link\b[^>]*\brel\s*=\s*["'](?:modulepreload|preload|stylesheet)["'][^>]*\bhref\s*=\s*["']([^"']+)["']/gi)) {
+          if (m[1]) registerAssetRef(entry.name, m[1]);
+        }
+      }
+    }
+    const vercelRaw = await fs.readFile(path.join(repoPath, 'vercel.json'), 'utf8').catch(() => '');
+    if (vercelRaw) {
+      const vj = JSON.parse(vercelRaw) as {
+        rewrites?: Array<{ destination?: string }>;
+        routes?: Array<{ dest?: string }>;
+        functions?: Record<string, unknown>;
+      };
+      for (const rw of vj.rewrites ?? []) {
+        if (typeof rw.destination === 'string') registerAssetRef('vercel.json', rw.destination);
+      }
+      for (const rt of vj.routes ?? []) {
+        if (typeof rt.dest === 'string') registerAssetRef('vercel.json', rt.dest);
+      }
+      for (const fnPath of Object.keys(vj.functions ?? {})) {
+        if (fnPath && !fnPath.includes('*')) registerAssetRef('vercel.json', fnPath);
+      }
+    }
+  } catch {
+    // ignore optional config/html read errors
+  }
+
+  for (const rel of repoFiles) {
+    if (!/\.(?:html?|astro|svelte|vue)$/i.test(rel)) continue;
+    const htmlRaw = await fs.readFile(path.join(repoPath, rel), 'utf8').catch(() => '');
+    for (const m of htmlRaw.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+      if (m[1]) registerAssetRef(rel, m[1]);
+    }
+    for (const m of htmlRaw.matchAll(/<link\b[^>]*\brel\s*=\s*["'](?:modulepreload|preload|stylesheet)["'][^>]*\bhref\s*=\s*["']([^"']+)["']/gi)) {
+      if (m[1]) registerAssetRef(rel, m[1]);
+    }
+  }
+
   // Trace transitive reachability from known entrypoints across the shared graphology graph
   const reachableFromEntrypoint = new Set<string>();
   const bfsQueue: string[] = [];
   for (const f of repoFiles) {
     const isRouteFile = nodes.some((n) => toPosixPath(n.file) === f && n.kind === 'route');
-    if (ENTRYPOINT_FILE_RE.test(f) || pkgEntrypoints.has(f) || isRouteFile) {
+    if (ENTRYPOINT_FILE_RE.test(f) || pkgEntrypoints.has(f) || htmlEntrypoints.has(f) || isRouteFile) {
       reachableFromEntrypoint.add(f);
       bfsQueue.push(f);
     }
@@ -166,7 +239,8 @@ export async function analyzeDeadCodeAndUnusedDeps(
   const orphanedFiles: string[] = [];
   for (const f of repoFiles) {
     if (!/\.(ts|tsx|js|jsx|mjs|py|go)$/i.test(f)) continue;
-    if (ENTRYPOINT_FILE_RE.test(f) || pkgEntrypoints.has(f) || importedFiles.has(f)) continue;
+    if (/(?:^|\/)(?:_astro|_next|dist|build|vendor|out|coverage)\//i.test(f)) continue;
+    if (ENTRYPOINT_FILE_RE.test(f) || pkgEntrypoints.has(f) || htmlEntrypoints.has(f) || importedFiles.has(f)) continue;
     const isRouteFile = nodes.some((n) => toPosixPath(n.file) === f && n.kind === 'route');
     if (isRouteFile) continue;
     orphanedFiles.push(f);

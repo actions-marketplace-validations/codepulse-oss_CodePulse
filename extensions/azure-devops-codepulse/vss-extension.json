@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "codepulse-review",
   "name": "CodePulse AI Code Review & SAST",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "publisher": "codepulse-oss",
   "public": true,
   "targets": [

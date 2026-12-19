@@ -1,6 +1,6 @@
 {
   "name": "@codepulse-oss/mcp",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -29,7 +29,7 @@
     "test": "node --no-turbo-inline-js-wasm-calls --no-turboshaft-wasm-load-elimination --test --test-concurrency=1 dist/__tests__/*.test.js"
   },
   "dependencies": {
-    "@codepulse-oss/core": "^3.4.1",
+    "@codepulse-oss/core": "^3.4.2",
     "@modelcontextprotocol/sdk": "^1.12.1",
     "zod": "^4.6.7",
     "zod-to-json-schema": "^3.25.2"

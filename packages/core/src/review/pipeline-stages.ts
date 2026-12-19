@@ -690,13 +690,20 @@ export async function runIndependentVerifierStage(options: {
     return rank[b.severity] - rank[a.severity];
   });
 
-  const verifierSystem = `You are Stage 4 Independent Verifier Agent (Persona B Skeptic).
-Your mission is to independently verify every candidate finding against real source code, AST callers, SQL schemas, and git history.
+  const verifierSystem = `You are Stage 5 Adversarial Defense Counsel (Independent Verifier Agent-2).
+Your mission is to TRY TO DISPROVE every candidate finding against real source code, AST callers, sanitizers, DB RLS policies, and route auth guards.
+Never inflate theoretical Defense-in-Depth hardening (missing headers/HSTS without an active exploit path) to critical or high.
+Assign one of 4 verdicts:
+- "agreed" (CONFIRMED): grounded, exploitable or real production defect with no blocking mitigation.
+- "primitives" (PRIMITIVE): partial weakness/missing check not exploitable alone, but dangerous if chained with another primitive.
+- "contested" (NEEDS_VALIDATION): plausible risk requiring runtime/environment confirmation.
+- "refuted_ids" (REFUTED): false positive disproven by code/sanitizers/guards.
 ${useAgentTools ? `You have up to 3 read-only tool turns:
-- To inspect files/callers first: { "tool_calls": [ { "tool": "read_file_lines"|"find_callers"|"get_symbol_definition"|"inspect_db_schema"|"get_git_history", "file": "...", "line_start": 1, "line_end": 65, "symbol": "..." } ], "agreed": [], "contested": [], "refuted_ids": [] }
+- To inspect files/callers first: { "tool_calls": [ { "tool": "read_file_lines"|"find_callers"|"get_symbol_definition"|"inspect_db_schema"|"get_git_history", "file": "...", "line_start": 1, "line_end": 65, "symbol": "..." } ], "agreed": [], "primitives": [], "contested": [], "refuted_ids": [] }
 - When ready with final proof: return ONLY valid JSON:` : 'Return ONLY valid JSON with zero prose:'}
 {
   "agreed": [ { "id": "optional_id", "file": "...", "line_start": 1, "title": "...", "severity": "critical|high|medium|low", "confidence": 0.9, "category": "...", "body": "...", "recommendation": "...", "reviewer_argument": "...", "skeptic_argument": "...", "resolution_note": "Verified against file/callers" } ],
+  "primitives": [ { "id": "optional_id", "file": "...", "line_start": 1, "title": "...", "severity": "medium|low", "confidence": 0.72, "category": "...", "body": "...", "recommendation": "...", "resolution_note": "Partial primitive" } ],
   "contested": [ { "id": "optional_id", "file": "...", "line_start": 1, "title": "...", "severity": "medium|low|high|critical", "confidence": 0.65, "category": "...", "body": "...", "recommendation": "...", "reviewer_argument": "...", "skeptic_argument": "...", "resolution_note": "..." } ],
   "refuted_ids": ["exact_finding_id_if_false_positive"],
   "refuted_count": 0
@@ -736,35 +743,27 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
       continue;
     }
 
-    const compactCandidates = chunk.map((f) => ({
-      id: f.id,
-      severity: f.severity,
-      confidence: f.confidence,
-      category: f.category,
-      source: f.source,
-      file: f.file,
-      line_start: f.line_start,
-      line_end: f.line_end,
-      symbol: f.symbol,
-      title: f.title,
-      body: f.body.slice(0, 500),
-      recommendation: f.recommendation,
-      evidence: f.evidence?.slice(0, 300)
-    }));
-
-    const transcript: string[] = [];
-    let verdictObj: {
-      agreed?: Array<Partial<ReviewFinding> & { id?: string; reviewer_argument?: string; skeptic_argument?: string; resolution_note?: string }>;
-      contested?: Array<Partial<ReviewFinding> & { id?: string; reviewer_argument?: string; skeptic_argument?: string; resolution_note?: string }>;
-      refuted_ids?: string[];
-      refuted_count?: number;
-    } | null = null;
-    let strictJsonRetryUsed = false;
-
-    try {
+    const executeBatchAttempt = async (items: ReviewFinding[], attemptLabel: string) => {
+      const compactCandidates = items.map((f) => ({
+        id: f.id,
+        severity: f.severity,
+        confidence: f.confidence,
+        category: f.category,
+        source: f.source,
+        file: f.file,
+        line_start: f.line_start,
+        line_end: f.line_end,
+        symbol: f.symbol,
+        title: f.title,
+        body: f.body.slice(0, 500),
+        recommendation: f.recommendation,
+        evidence: f.evidence?.slice(0, 300)
+      }));
+      const transcript: string[] = [];
+      let strictJsonRetryUsed = false;
       for (let turn = 0; turn < maxTurns; turn++) {
         const userPrompt = [
-          `CANDIDATE FINDINGS TO VERIFY (Batch ${batchIdx}/${Math.ceil(sortedForVerify.length / effectiveBatchSize)}, ${compactCandidates.length} items):`,
+          `CANDIDATE FINDINGS TO VERIFY (${attemptLabel}, ${compactCandidates.length} items):`,
           JSON.stringify(compactCandidates, null, 2),
           contextSummary ? `\nCONTEXT DIGEST:\n${contextSummary.slice(0, 6000)}` : '',
           transcript.length > 0 ? `\nVERIFIER TOOL OBSERVATIONS:\n${transcript.join('\n\n')}` : '',
@@ -785,7 +784,7 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
                   timestamp: new Date().toISOString(),
                   stage: 5,
                   batch: batchIdx,
-                  fileRange: `${chunk.length} candidate(s)`,
+                  fileRange: `${items.length} candidate(s)`,
                   provider: ev.provider,
                   model: ev.model,
                   status: ev.status,
@@ -799,6 +798,7 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
         const parsed = extractJsonObjectSafe<{
           tool_calls?: AgentToolCall[];
           agreed?: Array<Partial<ReviewFinding> & { id?: string; reviewer_argument?: string; skeptic_argument?: string; resolution_note?: string }>;
+          primitives?: Array<Partial<ReviewFinding> & { id?: string; resolution_note?: string }>;
           contested?: Array<Partial<ReviewFinding> & { id?: string; reviewer_argument?: string; skeptic_argument?: string; resolution_note?: string }>;
           refuted_ids?: string[];
           refuted_count?: number;
@@ -815,37 +815,79 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
           strictJsonRetryUsed = true;
           continue;
         }
-        verdictObj = parsed;
-        break;
+        return parsed;
       }
+      return null;
+    };
+
+    let verdictObj: {
+      agreed?: Array<Partial<ReviewFinding> & { id?: string; reviewer_argument?: string; skeptic_argument?: string; resolution_note?: string }>;
+      primitives?: Array<Partial<ReviewFinding> & { id?: string; resolution_note?: string }>;
+      contested?: Array<Partial<ReviewFinding> & { id?: string; reviewer_argument?: string; skeptic_argument?: string; resolution_note?: string }>;
+      refuted_ids?: string[];
+      refuted_count?: number;
+    } | null = null;
+    const batchLabel = `Batch ${batchIdx}/${Math.ceil(sortedForVerify.length / effectiveBatchSize)}`;
+
+    try {
+      verdictObj = await executeBatchAttempt(chunk, batchLabel);
     } catch (err) {
       if (err instanceof TokenBudgetExceededError) {
         budgetWarning = err.message;
         stoppedEarly = true;
-        reconciledAll.push(...sortedForVerify.slice(offset));
+        reconciledAll.push(...sortedForVerify.slice(offset).map((f) => ({ ...f, verificationStatus: f.verificationStatus ?? 'unverified' })));
         break;
       }
-      failedBatches++;
-      verifierError = (err as Error).message.slice(0, 240);
-      getFlightRecorder().record({
-        level: 'warn',
-        source: 'ai',
-        event: 'verifier.batch_error',
-        message: `Stage 5 Agent-2 verifier batch ${batchIdx} failed: ${verifierError}`,
-        detail: { batch: batchIdx, candidates: chunk.length }
-      });
-      onDiagnosticTrace?.({
-        timestamp: new Date().toISOString(),
-        stage: 5,
-        batch: batchIdx,
-        fileRange: `${chunk.length} candidate(s)`,
-        provider: aiClient.config.provider,
-        model: aiClient.config.model,
-        outcome: 'error',
-        detail: verifierError
-      });
-      reconciledAll.push(...chunk);
-      continue;
+      // Adaptive half-batch recovery when a large batch fails due to timeout/rate-limit/transient breaker error
+      const isAbort = (err as Error)?.name === 'AbortError' || signal?.aborted;
+      if (!isAbort && chunk.length > 6) {
+        try {
+          const jitterMs = 300 + Math.floor(Math.random() * 400);
+          await new Promise((r) => setTimeout(r, jitterMs));
+          const mid = Math.ceil(chunk.length / 2);
+          const left = await executeBatchAttempt(chunk.slice(0, mid), `${batchLabel}a`);
+          const right = await executeBatchAttempt(chunk.slice(mid), `${batchLabel}b`);
+          if (left || right) {
+            verdictObj = {
+              agreed: [...(left?.agreed ?? []), ...(right?.agreed ?? [])],
+              primitives: [...(left?.primitives ?? []), ...(right?.primitives ?? [])],
+              contested: [...(left?.contested ?? []), ...(right?.contested ?? [])],
+              refuted_ids: [...(left?.refuted_ids ?? []), ...(right?.refuted_ids ?? [])],
+              refuted_count: Number(left?.refuted_count ?? 0) + Number(right?.refuted_count ?? 0)
+            };
+          }
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+      if (!verdictObj) {
+        failedBatches++;
+        verifierError = (err as Error).message.slice(0, 240);
+        getFlightRecorder().record({
+          level: 'warn',
+          source: 'ai',
+          event: 'verifier.batch_error',
+          message: `Stage 5 Agent-2 verifier batch ${batchIdx} failed: ${verifierError}`,
+          detail: { batch: batchIdx, candidates: chunk.length }
+        });
+        onDiagnosticTrace?.({
+          timestamp: new Date().toISOString(),
+          stage: 5,
+          batch: batchIdx,
+          fileRange: `${chunk.length} candidate(s)`,
+          provider: aiClient.config.provider,
+          model: aiClient.config.model,
+          outcome: 'error',
+          detail: verifierError
+        });
+        reconciledAll.push(
+          ...chunk.map((f) => ({
+            ...f,
+            verificationStatus: f.verificationStatus ?? ('unverified' as const)
+          }))
+        );
+        continue;
+      }
     }
 
     if (!verdictObj) {
@@ -868,7 +910,12 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
         outcome: 'error',
         detail: verifierError
       });
-      reconciledAll.push(...chunk);
+      reconciledAll.push(
+        ...chunk.map((f) => ({
+          ...f,
+          verificationStatus: f.verificationStatus ?? ('unverified' as const)
+        }))
+      );
       continue;
     }
 
@@ -917,11 +964,47 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
           status: 'open' as const
         }),
         corroborated_by: Array.from(new Set([...(base?.corroborated_by ?? ['agent-1']), 'agent-2'])),
+        verificationStatus: 'ai_verified',
         debate: {
           status: 'agreed',
           reviewer_argument: item.reviewer_argument ?? 'Flagged during Stage 2/3 deep discovery.',
           skeptic_argument: item.skeptic_argument ?? 'Independently checked referenced code and callers.',
           resolution_note: `✓ Verified by Agent-2: ${item.resolution_note ?? 'Confirmed grounded in repository code.'}`
+        }
+      });
+    }
+
+    for (const item of verdictObj.primitives ?? []) {
+      const base = matchExisting(item);
+      if (base) handledIds.add(base.id);
+      const file = toPosixPath(item.file ?? base?.file ?? 'unknown');
+      const sev: FindingSeverity = item.severity === 'low' ? 'low' : 'medium';
+      reconciledAll.push({
+        ...(base ?? {
+          id: `p2-${crypto.createHash('sha256').update(`${file}:${item.line_start ?? 1}:${item.title ?? ''}`).digest('hex').slice(0, 10)}`,
+          severity: sev,
+          tier: mapSeverityToTier(sev),
+          confidence: Number(item.confidence ?? 0.72),
+          category: (item.category as FindingCategory) ?? 'security',
+          title: String(item.title ?? 'Security primitive'),
+          body: String(item.body ?? item.title ?? 'Partial primitive flagged by Agent-2'),
+          file,
+          line_start: Math.max(1, Number(item.line_start ?? 1)),
+          line_end: Math.max(1, Number(item.line_end ?? item.line_start ?? 1)),
+          source: 'debate',
+          blast_radius: { risk_score: 35, direct_callers: [], affected_tests: [], impacted_files: [] },
+          recommendation: String(item.recommendation ?? 'Harden primitive to prevent attack-chain composition.'),
+          status: 'open' as const
+        }),
+        severity: base && base.severity === 'low' ? 'low' : sev,
+        tier: mapSeverityToTier(base && base.severity === 'low' ? 'low' : sev),
+        rule_id: base?.rule_id || 'CP-PRIMITIVE',
+        verificationStatus: 'unverified',
+        debate: {
+          status: 'contested',
+          reviewer_argument: 'Identified partial weakness / primitive.',
+          skeptic_argument: 'Not exploitable standalone; monitored for attack-chain promotion.',
+          resolution_note: `PRIMITIVE: ${item.resolution_note ?? 'Eligible for multi-primitive attack-chain correlation.'}`
         }
       });
     }
@@ -948,6 +1031,7 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
           recommendation: String(item.recommendation ?? 'Inspect runtime conditions.'),
           status: 'open' as const
         }),
+        verificationStatus: 'contested',
         debate: {
           status: 'contested',
           reviewer_argument: item.reviewer_argument ?? 'Candidate risk detected.',
@@ -971,8 +1055,11 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
     refutedCount += Math.max(Number(verdictObj.refuted_count ?? 0), refutedSet.size + droppedUnmentionedAi);
   }
 
+  const capped = enforceDefenseInDepthCeiling(reconciledAll);
+  const chained = combineAttackChainPrimitives(capped, edges);
+
   return {
-    verifiedFindings: reconciledAll,
+    verifiedFindings: chained,
     verifiedCount,
     contestedCount,
     refutedCount,
@@ -981,4 +1068,132 @@ ${useAgentTools ? `You have up to 3 read-only tool turns:
     ...(budgetWarning ? { budgetWarning } : {}),
     ...(stoppedEarly ? { stoppedEarly } : {})
   };
+}
+
+/**
+ * Cap pure Defense-in-Depth hardening suggestions (missing HSTS/headers/CSP without
+ * a concrete exploit path) at `medium` so they never inflate to `critical` or `high`.
+ */
+export function enforceDefenseInDepthCeiling(findings: ReviewFinding[]): ReviewFinding[] {
+  const DEFENSE_IN_DEPTH_RE = /\b(?:missing\s+(?:hsts|strict-transport-security|x-frame-options|x-content-type-options|referrer-policy|corp|coop|csp|sri|security\s+headers?)|server\s+header\s+version|x-powered-by|autocomplete\s+attribute)\b/i;
+  return findings.map((f) => {
+    const isDid = DEFENSE_IN_DEPTH_RE.test(`${f.title} ${f.rule_id || ''}`) && !/sql|xss|ssrf|rce|idor|bola|bypass|leak|secret|token/i.test(f.title);
+    if (isDid && (f.severity === 'critical' || f.severity === 'high')) {
+      return {
+        ...f,
+        severity: 'medium',
+        tier: mapSeverityToTier('medium')
+      };
+    }
+    return f;
+  });
+}
+
+const PRIMITIVE_SIGNALS: Array<{ label: string; re: RegExp }> = [
+  { label: 'weak_token', re: /\b(?:math\.random|predictable|weak\s*(?:token|secret|random)|nonce|reset\s*code)\b/i },
+  { label: 'open_redirect', re: /\b(?:open\s*redirect|unvalidated\s*redirect)\b/i },
+  { label: 'token_in_query', re: /\b(?:token|jwt|session|email|api[_-]?key)\b.*\b(?:url_query|query\s*string|searchparams)\b/i },
+  { label: 'missing_auth', re: /\b(?:unauth|missing\s*auth|no\s*auth|idor|bola|ownership)\b/i },
+  { label: 'csrf_or_cors', re: /\b(?:csrf|cors.*wildcard|null\s*origin)\b/i },
+  { label: 'info_leak', re: /\b(?:info\s*leak|disclosure|stack\s*trace|user\s*enum|metadata|debug\s*endpoint)\b/i }
+];
+
+/**
+ * Layer 2 Attack-Chain Combiner:
+ * When 2+ partial/primitive findings share the same file or sit within the same reachable
+ * module neighborhood, synthesize a promoted `critical` Attack-Chain Finding (`CP-CHAIN-*`).
+ */
+export function combineAttackChainPrimitives(
+  findings: ReviewFinding[],
+  edges: AstEdgeRecord[] = []
+): ReviewFinding[] {
+  const candidates = findings.filter(
+    (f) =>
+      f.rule_id !== 'CP-CHAIN-COMPOSED' &&
+      (f.rule_id === 'CP-PRIMITIVE' ||
+        f.debate?.resolution_note?.startsWith('PRIMITIVE:') ||
+        f.severity === 'medium' ||
+        f.severity === 'low')
+  );
+  if (candidates.length < 2) return findings;
+
+  const tagged = candidates
+    .map((f) => {
+      const hay = `${f.title} ${f.body} ${f.rule_id || ''}`;
+      const sig = PRIMITIVE_SIGNALS.find((s) => s.re.test(hay));
+      return sig ? { finding: f, signal: sig.label } : null;
+    })
+    .filter((x): x is { finding: ReviewFinding; signal: string } => Boolean(x));
+
+  if (tagged.length < 2) return findings;
+
+  // Build undirected file adjacency from AST call edges (1-hop)
+  const fileAdj = new Map<string, Set<string>>();
+  for (const e of edges) {
+    const a = toPosixPath(e.file);
+    const b = toPosixPath((e.targetName || '').split(':')[0] || '');
+    if (!a || !b || a === b) continue;
+    const sa = fileAdj.get(a) ?? new Set<string>();
+    sa.add(b);
+    fileAdj.set(a, sa);
+    const sb = fileAdj.get(b) ?? new Set<string>();
+    sb.add(a);
+    fileAdj.set(b, sb);
+  }
+
+  const promoted: ReviewFinding[] = [];
+  const usedPairs = new Set<string>();
+  const chainablePairs = new Set([
+    'info_leak+weak_token',
+    'open_redirect+token_in_query',
+    'missing_auth+info_leak',
+    'missing_auth+weak_token',
+    'csrf_or_cors+token_in_query',
+    'csrf_or_cors+info_leak'
+  ]);
+
+  for (let i = 0; i < tagged.length; i++) {
+    for (let j = i + 1; j < tagged.length; j++) {
+      const a = tagged[i]!;
+      const b = tagged[j]!;
+      if (a.signal === b.signal) continue;
+      const pairSig = [a.signal, b.signal].sort().join('+');
+      if (!chainablePairs.has(pairSig)) continue;
+      const sameFile = a.finding.file === b.finding.file;
+      const connected = fileAdj.get(a.finding.file)?.has(b.finding.file) ?? false;
+      const sameDir = path.posix.dirname(a.finding.file) === path.posix.dirname(b.finding.file);
+      if (!sameFile && !connected && !sameDir) continue;
+      const pairKey = [a.finding.id, b.finding.id].sort().join('::');
+      if (usedPairs.has(pairKey)) continue;
+      usedPairs.add(pairKey);
+
+      promoted.push({
+        id: `chain-${crypto.createHash('sha256').update(pairKey).digest('hex').slice(0, 10)}`,
+        severity: 'critical',
+        tier: mapSeverityToTier('critical'),
+        confidence: 0.9,
+        category: 'security',
+        title: `[Attack Chain] Composed ${a.signal} + ${b.signal} across ${sameFile ? a.finding.file : `${a.finding.file} -> ${b.finding.file}`}`,
+        body: `Two individually partial primitives compose into a high-impact exploit chain:\n1. **${a.signal}:** ${a.finding.title} (\`${a.finding.file}:${a.finding.line_start}\`)\n2. **${b.signal}:** ${b.finding.title} (\`${b.finding.file}:${b.finding.line_start}\`)`,
+        file: a.finding.file,
+        line_start: a.finding.line_start,
+        line_end: a.finding.line_end,
+        source: 'hybrid',
+        rule_id: 'CP-CHAIN-COMPOSED',
+        cwe: 'CWE-284',
+        verificationStatus: 'static_verified',
+        corroborated_by: [a.finding.id, b.finding.id],
+        blast_radius: {
+          risk_score: 94,
+          direct_callers: [],
+          affected_tests: [],
+          impacted_files: Array.from(new Set([a.finding.file, b.finding.file]))
+        },
+        recommendation: 'Break at least one link in the chain (ideally remediate both primitives) to eliminate end-to-end exploitability.',
+        status: 'open'
+      });
+    }
+  }
+
+  return [...promoted, ...findings];
 }

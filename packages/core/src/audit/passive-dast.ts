@@ -377,7 +377,8 @@ export async function runPassiveDastAndClientLibAudit(options: {
           if (rule.bodyMatch) {
             const text = await r.text().catch(() => '');
             if (!text || text.length > 500_000) return;
-            matched = new RegExp(rule.bodyMatch, 'i').test(text);
+            if (rule.expectNonHtml && /^\s*(?:<!doctype\s+html|<html\b|<head\b)/i.test(text)) return;
+            matched = new RegExp(rule.bodyMatch, 'im').test(text);
           }
           if (!matched) return;
           exposedEndpoints.push(rule.path!);

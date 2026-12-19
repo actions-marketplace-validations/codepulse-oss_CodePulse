@@ -11,11 +11,13 @@ import {
 import {
   IGNORED_WALK_DIRS,
   isIgnoredAssetFile,
+  isLikelyMinifiedContent,
   maskSecrets,
   toPosixPath,
   trimTrailingSlashes,
   yieldEventLoop
 } from '../utils/platform.js';
+import { detectProjectFramework } from './framework-detector.js';
 import {
   AI_SEARCH_CITATION_BOTS,
   AI_TRAINING_SCRAPER_BOTS,
@@ -122,7 +124,7 @@ function isPrivateOrAppRoute(relFile: string): boolean {
 function makeFinding(input: {
   ruleId: string;
   severity: FindingSeverity;
-  category: 'seo' | 'geo';
+  category: 'seo' | 'geo' | 'performance';
   title: string;
   body: string;
   file: string;
@@ -225,6 +227,7 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
   onProgress?.(12, 'Discovering web apps, ancestor layouts, routes, robots.txt, sitemaps, and llms.txt...');
 
   const fullRepoFiles = await walkRepoFiles(repoPath);
+  const framework = await detectProjectFramework(repoPath, fullRepoFiles);
   const targetFiles =
     options.files && options.files.length > 0 ? options.files.map(toPosixPath) : fullRepoFiles;
   const targetFileSet = new Set(targetFiles);
@@ -244,7 +247,7 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
       !/(?:__tests__|tests?|e2e|fixtures?|\.test\.|\.spec\.|\.stories\.|node_modules|vendor\/)/i.test(f)
   );
   const cssFiles = targetFiles.filter(
-    (f) => /\.(css|scss)$/i.test(f) && !/(?:node_modules|dist|build|vendor\/)/i.test(f)
+    (f) => /\.(css|scss)$/i.test(f) && !/(?:node_modules|dist|build|_astro|_next|out|vendor\/)/i.test(f)
   );
   const isWebProject =
     webFiles.length > 0 ||
@@ -372,18 +375,19 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     return acc;
   };
 
-  // 1. Check robots.txt / sitemap.xml / llms.txt / manifest
-  const robotsRel = allFiles.find((f) => /(?:^|\/)(?:public\/|app\/|src\/app\/)?robots\.(?:txt|ts|js)$/i.test(f));
-  const sitemapRel = allFiles.find((f) => /(?:^|\/)(?:public\/|app\/|src\/app\/)?sitemap\.(?:xml|ts|js)$/i.test(f));
-  const llmsRel = allFiles.find((f) => /(?:^|\/)(?:public\/)?llms\.txt$/i.test(f));
-  const llmsFullRel = allFiles.find((f) => /(?:^|\/)(?:public\/)?llms-full\.txt$/i.test(f));
-  const manifestRel = allFiles.find((f) =>
+  // 1. Check robots.txt / sitemap.xml / llms.txt / manifest across BOTH root AND public/
+  const assetSearchFiles = Array.from(new Set([...allFiles, ...fullRepoFiles]));
+  const robotsRel = assetSearchFiles.find((f) => /(?:^|\/)(?:public\/|app\/|src\/app\/)?robots\.(?:txt|ts|js)$/i.test(f));
+  const sitemapRel = assetSearchFiles.find((f) => /(?:^|\/)(?:public\/|app\/|src\/app\/)?sitemap\.(?:xml|ts|js)$/i.test(f));
+  const llmsRel = assetSearchFiles.find((f) => /(?:^|\/)(?:public\/)?llms\.txt$/i.test(f));
+  const llmsFullRel = assetSearchFiles.find((f) => /(?:^|\/)(?:public\/)?llms-full\.txt$/i.test(f));
+  const manifestRel = assetSearchFiles.find((f) =>
     /(?:^|\/)(?:public\/|app\/|src\/app\/)?manifest\.(?:webmanifest|json|ts|js)$/i.test(f)
   );
-  const faviconRel = allFiles.find((f) =>
+  const faviconRel = assetSearchFiles.find((f) =>
     /(?:^|\/)(?:public\/|app\/|src\/app\/)?(?:favicon\.(?:ico|svg|png)|icon\.(?:png|svg|tsx))$/i.test(f)
   );
-  const ogImageRel = allFiles.find((f) =>
+  const ogImageRel = assetSearchFiles.find((f) =>
     /(?:^|\/)(?:public\/|app\/|src\/app\/)?(?:opengraph-image|og-image|og)\.(?:png|jpe?g|webp|tsx|jsx)$/i.test(f)
   );
 
@@ -395,14 +399,16 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     push(
       makeFinding({
         ruleId: 'CP-SEO-006',
-        severity: 'high',
+        severity: 'medium',
         category: 'seo',
-        title: 'Missing robots.txt / robots.ts crawl policy',
-        body: 'No `robots.txt` or framework `robots.ts` route was found. Search engines and AI bots lack explicit crawl directives and sitemap references.',
+        title: 'Missing robots.txt crawl policy',
+        body: 'No `robots.txt` or framework robots route was found. Search engines and AI bots lack explicit crawl directives and sitemap references.',
         file: anchorFile,
         line: 1,
         recommendation:
-          'Add `public/robots.txt` (or Next.js `app/robots.ts`) allowing crawlable routes and referencing `Sitemap: https://yourdomain.com/sitemap.xml`.',
+          framework.id === 'nextjs-app' || framework.id === 'nextjs-pages'
+            ? 'Add `public/robots.txt` (or Next.js `app/robots.ts`) allowing crawlable routes and referencing `Sitemap: https://yourdomain.com/sitemap.xml`.'
+            : `Add \`${framework.robotsPath}\` allowing crawlable routes and referencing \`Sitemap: https://yourdomain.com/sitemap.xml\`.`,
         patchSuggestion: buildSearchVsTrainingRobotsPreset('https://example.com')
       })
     );
@@ -602,15 +608,14 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     push(
       makeFinding({
         ruleId: 'CP-GEO-001',
-        severity: 'high',
+        severity: 'medium',
         category: 'geo',
         title: 'Missing `llms.txt` AI Search & LLM Citation Index',
         body: 'No `/llms.txt` file was found. `llms.txt` provides AI answer engines and coding agents a clean, structured Markdown index of your product, docs, pricing, and canonical entity facts.',
         file: anchorFile,
         line: 1,
-        recommendation:
-          'Create `public/llms.txt` (and optionally `public/llms-full.txt`) summarizing your entity, core features, and canonical URLs.',
-        patchSuggestion: `# Product Name\n> Concise 1-sentence factual summary of what your product does.\n\n## Key Pages\n- [Home](https://example.com/): Overview\n- [Docs](https://example.com/docs): Documentation\n`
+        recommendation: `Create \`${framework.llmsPath}\` (and optionally \`${framework.llmsFullPath}\`) summarizing your entity, core features, and canonical URLs.`,
+        patchSuggestion: `# ${framework.brandName}\n> Concise 1-sentence factual summary of what ${framework.brandName} does.\n\n## Key Pages\n- [Home](https://example.com/): Overview\n- [Docs](https://example.com/docs): Documentation\n`
       })
     );
   } else if (llmsRel) {
@@ -695,10 +700,10 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
           severity: 'low',
           category: 'geo',
           title: 'Optional `llms-full.txt` missing alongside `llms.txt`',
-          body: 'Providing `public/llms-full.txt` lets AI engines ingest deep documentation without multi-hop crawling.',
+          body: `Providing \`${framework.llmsFullPath}\` lets AI engines ingest deep documentation without multi-hop crawling.`,
           file: llmsRel,
           line: 1,
-          recommendation: 'Add `public/llms-full.txt` containing extended product specs and FAQ answers.'
+          recommendation: `Add \`${framework.llmsFullPath}\` containing extended product specs and FAQ answers.`
         })
       );
     }
@@ -726,7 +731,7 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
   // CP-SEO-020 on CSS files (@import google fonts / @font-face missing font-display)
   for (const cf of cssFiles.slice(0, 60)) {
     const css = await fs.readFile(path.join(repoPath, cf), 'utf8').catch(() => '');
-    if (!css) continue;
+    if (!css || isLikelyMinifiedContent(css, cf)) continue;
     const importFontIdx = css.split(/\r?\n/).findIndex((l) => /@import\s+url\([^)]*fonts\.googleapis\.com/i.test(l));
     if (importFontIdx >= 0) {
       push(
@@ -1027,20 +1032,34 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     if (metaRefresh || jsMountRedirect) {
       const idx = metaRefresh?.index ?? jsMountRedirect?.index ?? 0;
       const line = text.slice(0, idx).split(/\r?\n/).length;
+      const visibleTextLen = text
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim().length;
+      const isRedirectStubHtml = Boolean(metaRefresh) && /\.html?$/i.test(rel) && visibleTextLen < 240;
       push(
         makeFinding({
           ruleId: 'CP-SEO-018',
           severity: 'medium',
           category: 'seo',
-          title: metaRefresh
-            ? 'Client-side `<meta http-equiv="refresh">` redirect drops link equity'
-            : 'Client-only `useEffect` mount redirect hides destination from non-JS crawlers',
-          body: `\`${rel}:${line}\` redirects visitors on the client side instead of issuing an HTTP 301/308 server redirect, wasting crawl budget and failing for non-JS AI bots.`,
+          title: isRedirectStubHtml
+            ? `Redirect stub HTML (\`${rel}\`) uses \`<meta http-equiv="refresh">\` instead of HTTP 301/308`
+            : metaRefresh
+              ? 'Client-side `<meta http-equiv="refresh">` redirect drops link equity'
+              : 'Client-only `useEffect` mount redirect hides destination from non-JS crawlers',
+          body: isRedirectStubHtml
+            ? `\`${rel}:${line}\` is a client-side redirect stub. Replace it with a permanent server-side HTTP 301/308 redirect and delete the HTML stub (all missing-SEO notices on this stub are consolidated here).`
+            : `\`${rel}:${line}\` redirects visitors on the client side instead of issuing an HTTP 301/308 server redirect, wasting crawl budget and failing for non-JS AI bots.`,
           file: rel,
           line,
-          recommendation: 'Use framework server redirects (`redirect()` in Next.js RSC / `next.config` `redirects()` / HTTP 308).'
+          recommendation: framework.redirectHint
         })
       );
+      if (isRedirectStubHtml) {
+        continue;
+      }
     }
 
     // CP-SEO-019: Public route forcing `dynamic = 'force-dynamic'` or `revalidate = 0` without request-time APIs
@@ -1196,17 +1215,29 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     const effectiveTitleSample = localTitleSample || inherited.titleSample;
 
     if (!effectiveHasTitle) {
+      const pageStem = path.posix
+        .basename(rel, path.posix.extname(rel))
+        .replace(/^(?:index|page)$/i, '')
+        .replace(/[-_]+/g, ' ')
+        .trim();
+      const pageLabel = pageStem
+        ? pageStem.replace(/\b[a-z]/g, (c) => c.toUpperCase())
+        : 'Overview';
+      const titleRec =
+        framework.id === 'nextjs-app' || framework.id === 'nextjs-pages'
+          ? 'Add a unique, keyword-clear 30–60 character `<title>` tag or export `metadata = { title: "..." }`.'
+          : 'Add a unique, keyword-clear 30–60 character `<title>` tag inside `<head>`.';
       push(
         makeFinding({
           ruleId: 'CP-SEO-001',
-          severity: 'high',
+          severity: 'medium',
           category: 'seo',
-          title: 'Missing `<title>` or framework `metadata.title`',
-          body: `\`${rel}\` has no page \`<title>\` tag, \`metadata.title\`, or ancestor layout title template.`,
+          title: 'Missing `<title>` metadata',
+          body: `\`${rel}\` has no page \`<title>\` tag or ancestor layout title template.`,
           file: rel,
           line: 1,
-          recommendation: 'Add a unique, keyword-clear 30–60 character `<title>` tag or export `metadata = { title: "..." }`.',
-          patchSuggestion: `<title>CodePulse — AI Code Intelligence & Security Verification</title>`
+          recommendation: titleRec,
+          patchSuggestion: `<title>${framework.brandName} — ${pageLabel}</title>`
         })
       );
     } else if (localTitleSample) {
@@ -1300,17 +1331,21 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
       /rel=["']canonical["']/i.test(text) || /alternates\s*:\s*\{[\s\S]{0,200}?canonical/i.test(text);
     const hasCanonical = hasLocalCanonical || inherited.hasCanonical || inherited.hasMetadataBase || hasGenerateMetadata;
     if (!hasCanonical) {
+      const canonicalRec =
+        framework.id === 'nextjs-app' || framework.id === 'nextjs-pages'
+          ? 'Set `<link rel="canonical" href="https://example.com/..." />` or Next.js `alternates.canonical`.'
+          : 'Set `<link rel="canonical" href="https://example.com/..." />` inside `<head>`.';
       push(
         makeFinding({
           ruleId: 'CP-SEO-003',
           severity: 'medium',
           category: 'seo',
-          title: 'Missing canonical URL (`rel="canonical"` / `alternates.canonical`)',
-          body: `\`${rel}\` does not specify a canonical URL (nor inherit \`metadataBase\`/\`canonical\`), risking duplicate-content dilution across query params or trailing slashes.`,
+          title: 'Missing canonical URL (`rel="canonical"`)',
+          body: `\`${rel}\` does not specify a canonical URL, risking duplicate-content dilution across query params or trailing slashes.`,
           file: rel,
           line: 1,
-          recommendation: 'Set `<link rel="canonical" href="https://example.com/..." />` or Next.js `alternates.canonical`.',
-          patchSuggestion: `<link rel="canonical" href="https://example.com/" />`
+          recommendation: canonicalRec,
+          patchSuggestion: `<link rel="canonical" href="https://example.com${routePath === '/' ? '/' : routePath}" />`
         })
       );
     }
@@ -1524,6 +1559,23 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
       );
     }
 
+    // Core Web Vitals LCP preload check for above-the-fold hero images
+    const heroImgMatch = /<img\b[^>]*(?:hero|banner|lcp)[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/i.exec(text);
+    if (heroImgMatch?.[1] && !/rel\s*=\s*["']preload["'][^>]*as\s*=\s*["']image["']/i.test(text) && !/fetchpriority\s*=\s*["']high["']/i.test(heroImgMatch[0])) {
+      push(
+        makeFinding({
+          ruleId: 'CP-SEO-LCP-PRELOAD',
+          severity: 'low',
+          category: 'performance',
+          title: 'Hero/LCP image lacks `preload` or `fetchpriority="high"` hint',
+          body: `\`${rel}\` renders hero image \`${heroImgMatch[1]}\` without a \`<link rel="preload" as="image">\` or \`fetchpriority="high"\` hint.`,
+          file: rel,
+          line: text.slice(0, heroImgMatch.index).split(/\r?\n/).length,
+          recommendation: `Add \`fetchpriority="high"\` on the hero \`<img>\` and \`<link rel="preload" as="image" href="${heroImgMatch[1]}">\` inside \`<head>\`.`
+        })
+      );
+    }
+
     if (/<head[\s>][\s\S]*?<script\b(?![^>]*\b(?:async|defer|type=["']module["']|application\/ld\+json))[^>]*src=/i.test(text)) {
       push(
         makeFinding({
@@ -1639,7 +1691,7 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     push(
       makeFinding({
         ruleId: 'CP-GEO-002',
-        severity: 'high',
+        severity: 'medium',
         category: 'geo',
         title: 'Missing Schema.org JSON-LD (`application/ld+json`) structured entity markup',
         body: 'No `schema.org` JSON-LD block (`Organization`, `SoftwareApplication`, `Product`, `FAQPage`, or `Article`) was found in inspected pages. AI engines rely heavily on JSON-LD for canonical entity disambiguation.',
@@ -1647,12 +1699,13 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
         line: 1,
         recommendation:
           'Embed valid `<script type="application/ld+json">` describing your SoftwareApplication / Organization / FAQPage.',
-        patchSuggestion: `<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"YourApp","applicationCategory":"DeveloperApplication"}</script>`
+        patchSuggestion: `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"${framework.brandName}"}</script>`
       })
     );
   }
 
   if (!changedOnly && anchorFile && (!manifestRel || !faviconRel || !ogImageRel)) {
+    const assetPrefix = framework.publicDir === '.' ? '' : `${framework.publicDir}/`;
     const missingAssets = [
       !manifestRel ? 'Web App Manifest (`manifest.webmanifest`)' : '',
       !faviconRel ? '`favicon` / `icon`' : '',
@@ -1668,7 +1721,7 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
           body: `Repository is missing ${missingAssets.join(', ')}, weakening mobile SERP favicons, PWA metadata, and default social link previews.`,
           file: anchorFile,
           line: 1,
-          recommendation: 'Add `public/manifest.webmanifest`, `favicon.svg`/`favicon.ico`, `apple-touch-icon.png`, and a 1200×630 `opengraph-image.png`.'
+          recommendation: `Add \`${assetPrefix}manifest.webmanifest\`, \`${assetPrefix}favicon.svg\` (or \`favicon.ico\`), \`${assetPrefix}apple-touch-icon.png\`, and a 1200×630 \`${assetPrefix}og-image.png\`.`
         })
       );
     }
@@ -1807,7 +1860,7 @@ export async function generateSeoGeoAssetsForRepo(
   siteUrl = 'https://example.com',
   opts?: { allowSearchBlockTraining?: boolean }
 ): Promise<GeneratedSeoGeoAssets> {
-  let siteName = path.basename(repoPath) || 'CodePulse App';
+  let siteName = path.basename(repoPath) || 'Web App';
   let description = 'Software application built for reliability, speed, and AI search visibility.';
   let repoUrl = '';
   try {

@@ -1,4 +1,4 @@
-name: Release Desktop, CLI & Docker
+﻿name: Release Desktop, CLI & Docker
 
 on:
   push:
@@ -22,8 +22,8 @@ jobs:
     name: Verify Build, Typecheck & Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -47,12 +47,12 @@ jobs:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/AppData/Local/electron/Cache
@@ -63,7 +63,7 @@ jobs:
       - run: npm run pack:win --workspace=apps/desktop
       - name: Optional Azure Trusted Signing (when AZURE_TRUSTED_SIGNING_ENDPOINT configured)
         if: vars.AZURE_TRUSTED_SIGNING_ENDPOINT != '' && env.AZURE_CLIENT_SECRET != ''
-        uses: azure/trusted-signing-action@v0.5.9
+        uses: azure/trusted-signing-action@bb15ca63eb5548cc306f4f335c5617bb414abcad # v0.5.9
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -84,7 +84,7 @@ jobs:
           Get-ChildItem apps/desktop/release -Filter "*.blockmap" | Copy-Item -Destination dist-artifacts/
           Get-ChildItem apps/desktop/release -Filter "latest*.yml" | Copy-Item -Destination dist-artifacts/
           Compress-Archive -Path packages/cli/dist,scripts/codepulse.bat,scripts/codepulse.ps1 -DestinationPath dist-artifacts/codepulse-cli-win-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-artifacts
           path: dist-artifacts/*
@@ -102,12 +102,12 @@ jobs:
       CODEPULSE_TELEMETRY_ENDPOINT: ${{ vars.CODEPULSE_TELEMETRY_ENDPOINT }}
       CODEPULSE_BOT_BROKER_URL: ${{ vars.CODEPULSE_BOT_BROKER_URL }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/Library/Caches/electron
@@ -128,7 +128,7 @@ jobs:
             tar -czf dist-macos/codepulse-cli-macos.tar.gz packages/cli/dist scripts/codepulse.ps1
           fi
           ls -la dist-macos/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-artifacts-${{ matrix.arch }}
           path: dist-macos/*
@@ -146,12 +146,12 @@ jobs:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cache/electron
@@ -179,7 +179,7 @@ jobs:
           tar -czf dist-linux/codepulse-cli-linux-x64.tar.gz packages/cli/dist scripts/codepulse.ps1
           node scripts/build-airgap-bundle.mjs --out "dist-linux/CodePulse-AirGap-Bundle-${VER}.zip"
           ls -la dist-linux/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-artifacts
           path: dist-linux/*
@@ -193,14 +193,14 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
@@ -217,7 +217,7 @@ jobs:
             LIST="${LIST},docker.io/${DOCKERHUB_USERNAME}/codepulse:${VER},docker.io/${DOCKERHUB_USERNAME}/codepulse:latest"
           fi
           echo "list=${LIST}" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true
@@ -238,8 +238,8 @@ jobs:
       attestations: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: "*-artifacts*"
           path: release-files
@@ -257,7 +257,7 @@ jobs:
           (cd release-files && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt)
           cat release-files/SHA256SUMS.txt
       - name: Sign SLSA Build Provenance Attestations
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             release-files/*.exe
@@ -281,7 +281,7 @@ jobs:
             const tag = process.env.TAG || 'v3.2.5';
             const files = fs.readdirSync('release-files').filter((f) => /^CodePulse-(?:Setup|Portable)-.*\.exe$/i.test(f));
             const shaLines = fs.readFileSync('release-files/SHA256SUMS.txt', 'utf8').trim().split(/\r?\n/);
-            let notes = `## 🔐 Cryptographic Verification & Supply Chain Trust (${tag})\n\n`;
+            let notes = `## ðŸ” Cryptographic Verification & Supply Chain Trust (${tag})\n\n`;
             notes += `- **SLSA Build Provenance:** Verify any artifact offline via \`gh attestation verify <file> --owner codepulse-oss\`.\n`;
             notes += `- **Windows SmartScreen Note:** Unsigned open-source binaries trigger Defender SmartScreen until a commercial EV / Azure Trusted Signing cert accumulates reputation. Verify the exact SHA-256 below before executing.\n\n`;
             notes += `| Installer / Artifact | SHA-256 | VirusTotal Scan |\n| --- | --- | --- |\n`;
@@ -377,7 +377,7 @@ jobs:
             for (const [fname, sha] of shaMap.entries()) {
               if (fname === 'SHA256SUMS.txt') continue;
               const vtText = vtRows.get(fname) || `[Check VirusTotal](https://www.virustotal.com/gui/file/${sha})`;
-              notes += `| \`${fname}\` | \`${sha.slice(0, 16)}…\` | ${vtText} |\n`;
+              notes += `| \`${fname}\` | \`${sha.slice(0, 16)}â€¦\` | ${vtText} |\n`;
             }
             fs.writeFileSync(`${process.env.RUNNER_TEMP}/release-notes-security.md`, notes);
             fs.writeFileSync(`${process.env.RUNNER_TEMP}/vt-setup-sha.txt`, setupSha);
@@ -393,7 +393,7 @@ jobs:
           })();
           EOF
       - name: Update Live Release & VirusTotal Badges on main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           path: badge-repo
@@ -457,8 +457,8 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
@@ -485,8 +485,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: "npm"
@@ -495,7 +495,7 @@ jobs:
           npm install
           npm run build
           npx -y @vscode/vsce package --no-dependencies
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ide-artifacts
           path: extensions/vscode-codepulse/*.vsix
@@ -532,14 +532,14 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Validate & Sync Marketplace Manifests
         run: node scripts/sync-marketplaces.mjs --verify
       - name: Submit WinGet PR via vedantmgoyal9/winget-releaser (when WINGET_TOKEN configured)
         if: env.WINGET_TOKEN != ''
         env:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
-        uses: vedantmgoyal9/winget-releaser@v2
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: CodePulse.CodePulse
           version: ${{ github.ref_name }}

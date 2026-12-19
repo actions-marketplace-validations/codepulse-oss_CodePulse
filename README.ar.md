@@ -2,9 +2,9 @@
 
 <img src="./docs/logo.svg" width="92" alt="CodePulse Logo" />
 
-<h1>CodePulse <code>v3.4.1</code></h1>
+<h1>CodePulse <code>v3.4.2</code></h1>
 
-<p><strong>محرك الفحص العميق متعدد المراحل · 57 أداة MCP + خادم LSP · 9 لغات كاملة · محاكاة PGlite لترحيلات SQL · مدقق السياسات والعقود وRoPA · إثبات الثغرات في worktree · خزينة 15 مزوداً + Pollinations.ai المجاني · استوديو SEO/GEO وPassive DAST</strong></p>
+<p><strong>محرك الفحص العميق متعدد المراحل · 63 أداة MCP + خادم LSP · 9 لغات كاملة · محاكاة PGlite لترحيلات SQL · مدقق السياسات والعقود وRoPA · إثبات الثغرات في worktree · خزينة 89 مزوداً + Pollinations.ai المجاني · استوديو SEO/GEO وPassive DAST</strong></p>
 <p>تقطيع كامل للملفات بنوافذ سطور متداخلة (بلا حد 10k أو 30 نتيجة) · اكتشاف ثنائي + تحقق مستقل مضمون الميزانية · وضع test-suite الموحد + إيصال ضمان PR · 36 محلل Tree-sitter WASM · 20 ثيم مصمم · إصدارات SLSA + VirusTotal</p>
 
 <p>
@@ -34,14 +34,14 @@
   <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/badge/Windows-NSIS%20%7C%20Portable-0078D6?logo=windows&logoColor=white" alt="Windows" /></a>
   <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/badge/macOS-arm64%20%7C%20x64%20DMG-000000?logo=apple&logoColor=white" alt="macOS" /></a>
   <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/badge/Linux-AppImage%20%7C%20deb%20%7C%20rpm-FCC624?logo=linux&logoColor=black" alt="Linux" /></a>
-  <a href="./extensions/vscode-codepulse"><img src="https://img.shields.io/badge/VS%20Code%20%2F%20Cursor-Extension%203.4.1-007ACC?logo=visualstudiocode&logoColor=white" alt="VS Code Extension" /></a>
-  <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP-57%20Tools%20(Stdio%20%2B%20HTTP)-0ea5e9" alt="57 MCP Tools" /></a>
+  <a href="./extensions/vscode-codepulse"><img src="https://img.shields.io/badge/VS%20Code%20%2F%20Cursor-Extension%203.4.2-007ACC?logo=visualstudiocode&logoColor=white" alt="VS Code Extension" /></a>
+  <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP-63%20Tools%20(Stdio%20%2B%20HTTP)-0ea5e9" alt="63 MCP Tools" /></a>
   <img src="https://img.shields.io/badge/9%20Languages-EN%20%7C%20AR%20%7C%20ES%20%7C%20FR%20%7C%20DE%20%7C%20ZH%20%7C%20JA%20%7C%20PT%20%7C%20KO-7c3aed" alt="9 Languages" />
 </p>
 <p>
   <img src="https://img.shields.io/badge/Node-%3E%3D22.0.0-339933?logo=nodedotjs&logoColor=white" alt="Node >=22" />
-  <a href="./benchmarks/run-real-world-bench.ts"><img src="https://img.shields.io/badge/Real--World%20Bench-98.9%25%20F1-10b981" alt="Real-World Corpus Benchmark 98.9% F1" /></a>
-  <a href="https://www.virustotal.com/gui/file/ba166c1a237fc116b1d037771b4521e6d84558337a63d89eb178fe52db6ea4ff"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/codepulse-oss/CodePulse/main/docs/badges/virustotal.json" alt="VirusTotal Windows Verification" /></a>
+  <a href="./benchmarks/run-real-world-bench.ts"><img src="https://img.shields.io/badge/Real--World%20Bench-97.7%25%20F1-10b981" alt="Real-World Corpus Benchmark 97.7% F1" /></a>
+  <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/codepulse-oss/CodePulse/main/docs/badges/virustotal.json" alt="VirusTotal Windows Verification" /></a>
   <a href="./docs/RELEASE_SIGNING.md"><img src="https://img.shields.io/badge/SLSA-Build%20Provenance-16a34a?logo=github&logoColor=white" alt="SLSA Build Provenance" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <a href="./templates/LICENSE"><img src="https://img.shields.io/badge/SDK%20%26%20Templates-MIT-10b981.svg" alt="SDK & Templates: MIT" /></a>
@@ -57,24 +57,24 @@
   <a href="https://codepulse-oss.github.io/CodePulse/"><strong>Live Site</strong></a>
 </p>
 <br />
-<img src="./docs/demo.gif" width="92%" alt="CodePulse v3.4.1 Live Walkthrough" />
+<img src="./docs/demo.gif" width="92%" alt="CodePulse v3.4.2 Live Walkthrough" />
 <p><em>جولة حية في Cockpit: الإعداد الموجه -> مقارنة Split Diff -> رسوم ECharts -> SEO/GEO وPassive DAST -> الطرفية التفاعلية -> ثيم Sakura Pink -> سجل المساهمين</em> · <a href="./docs/sample-report/index.html"><strong>افتح نموذج التقرير التفاعلي الحي (docs/sample-report/index.html)</strong></a></p>
 </div>
 
 ---
 
-## ما الجديد في CodePulse `v3.4.1` — التحقق العابر للطبقات، محاكاة PGlite، وواجهة الاستوديو المطورة
+## ما الجديد في CodePulse `v3.4.2` — التحقق العابر للطبقات، محاكاة PGlite، وواجهة الاستوديو المطورة
 
-يقدم إصدار **`CodePulse v3.4.1`** التحقق العابر للطبقات (السياسات وعقود OpenAPI/GraphQL وسجل RoPA)، ومحاكاة ترحيلات SQL عبر `@electric-sql/pglite`، وإثبات الثغرات عملياً، والتراخيص الموقعة بـ Ed25519، و57 أداة MCP مع خادم LSP:
+يقدم إصدار **`CodePulse v3.4.2`** التحقق العابر للطبقات (السياسات وعقود OpenAPI/GraphQL وسجل RoPA)، ومحاكاة ترحيلات SQL عبر `@electric-sql/pglite`، وإثبات الثغرات عملياً، والتراخيص الموقعة بـ Ed25519، و63 أداة MCP مع خادم LSP:
 
-1. **Cross-Layer Policy/Contract/RoPA Oracle & `@electric-sql/pglite` Migration Replay (`98.9% F1`):**
-   Audits RBAC policies, OpenAPI/GraphQL contract diffs, and GDPR/PDPL RoPA compliance against routes and SQL models, replays PostgreSQL/Supabase migrations inside real WASM PGlite, and proves exploitable paths (`EXPLOITED -> BLOCKED`) inside isolated worktrees.
+1. **Universal 89-Provider Registry, Live Model Discovery & Dedicated Free Models Section:**
+   Replaces small provider lists with 89 built-in adapters (`openai-compatible`, `anthropic-compatible`, `gemini-native`, `bedrock`, `ollama-native`), concurrent `/models` discovery with 12h caching, strict `A -> Z` sorting, instant fuzzy search, separated Free Models catalog, and smart HTTP `401`/`402`/`403`/`429`/`503` failover.
 
-2. **FinOps, CI/CD, Mobile, CSS & Typosquatting Blind-Spot Coverage + 57 MCP Tools & Stdio LSP:**
-   Extends Tree-sitter + Z3 SMT verification with `CP-FIN-*`, OWASP CI/CD pipeline checks, `Info.plist`/Manifest, `postcss`, `fastest-levenshtein` typosquatting, Flaky Test Detective, Ed25519 offline licenses, 57 MCP tools, and VS Code stdio LSP.
+2. **4-Layer AppSec & AI Security Harness + 63 Full-Parity MCP Tools:**
+   Adds multi-language crypto/mass-assignment SAST, `200+` secret rules, `122` passive Nuclei checks, `82` IaC rules, call-graph CVE reachability, Adversarial Defense Counsel verifier (`CONFIRMED | PRIMITIVE | REFUTED | NEEDS_VALIDATION`) with 2-primitive Attack-Chain promotion, scope-locked `codepulse pentest`, MCP poisoning scanner, LLM red-team probes, `63` MCP tools, and 40-char SHA-pinned GitHub workflows.
 
-3. **Enterprise Cockpit Triage, Flight Recorder SSE, Zero-CVE Exporters & Air-Gap Bundles:**
-   Adds `@tanstack/table-core` sorting/filtering with `shiki` diffs, `cronstrue` schedules, Live Activity Flight Recorder SSE drawer, `fflate` OOXML `.xlsx` (**0 `npm audit --omit=dev` CVEs**), and `CodePulse-AirGap-Bundle-3.4.1.zip`.
+3. **Real-World Signal Quality, Flight Recorder Anomaly Engine & Zero Vulnerabilities:**
+   Auto-skips `_astro/`/minified bundles, deduplicates overlapping rules, detects frameworks accurately, adds Executive Health Scoring, forwards worker Flight Recorder events with real-time `FlightAnomalyDetector` self-diagnosis, and ships with **0 `npm audit` vulnerabilities** (`prod + dev`).
 
 4. **محرك الفحص العميق متعدد المراحل بلا اقتطاع:**
    تقطيع متداخل بنوافذ `250` سطراً وتداخل `20` سطراً بوسوم `[Lnnn]`، واكتشاف متقدم بأدوات AST، وتخليق عابر للملفات، وتحقق مستقل مع ميزانية مخصصة لمرحلة التحقق، وصائد النسخ المشابهة، ونقاط حفظ SQLite `scan_checkpoints` للاستئناف الفوري وتقدير دقيق للشرائح والدفعات.
@@ -94,8 +94,8 @@
 - [6. أوضاع الفحص الشاملة (`test-suite`, `comprehensive`, `--depth deep`)](#6-أوضاع-الفحص-الشاملة-test-suite-comprehensive---depth-deep)
 - [7. 36 محلل Tree-sitter WASM ومحركات النقاط العمياء](#7-36-محلل-tree-sitter-wasm-ومحركات-النقاط-العمياء)
 - [8. استوديو SEO وGEO ومؤشرات الويب وPassive DAST المزدوج](#8-استوديو-seo-وgeo-ومؤشرات-الويب-وpassive-dast-المزدوج)
-- [9. موجه الأوامر CLI وخادم MCP بـ 57 أداة وLSP والمحادثة `@`](#9-موجه-الأوامر-cli-وخادم-mcp-بـ-57-أداة-وlsp-والمحادثة)
-- [10. خزينة الـ 15 مزوداً، Pollinations.ai و7 واجهات استخبارات مجانية](#10-خزينة-الـ-15-مزودا-pollinationsai-و7-واجهات-استخبارات-مجانية)
+- [9. موجه الأوامر CLI وخادم MCP بـ 63 أداة وLSP والمحادثة `@`](#9-موجه-الأوامر-cli-وخادم-mcp-بـ-63-أداة-وlsp-والمحادثة)
+- [10. خزينة الـ 89 مزوداً، Pollinations.ai و7 واجهات استخبارات مجانية](#10-خزينة-الـ-89-مزودا-pollinationsai-و7-واجهات-استخبارات-مجانية)
 - [11. الإعدادات (`.codepulse.yml`)، القواعد ومتغيرات البيئة](#11-الإعدادات-codepulseyml-القواعد-ومتغيرات-البيئة)
 - [12. وصفات CI/CD (GitHub Actions وGitLab CI وBitbucket وDocker)](#12-وصفات-cicd-github-actions-وgitlab-ci-وbitbucket-وdocker)
 - [13. المعايير القابلة لإعادة الإنتاج والتحقق الذاتي](#13-المعايير-القابلة-لإعادة-الإنتاج-والتحقق-الذاتي)
@@ -106,7 +106,7 @@
 
 ## 1. لماذا CodePulse؟ والبداية السريعة في 60 ثانية
 
-تقتطع معظم أدوات المراجعة الذكية أول 8–10 ملفات فقط أو تقص الملفات الكبيرة عند `10,000` حرف، وترسل شيفرتك المصدرية إلى خوادم سحابية وسيطة دون فهم رسم التبعيات (AST Graph). على النقيض تماماً، يعمل **CodePulse `v3.4.1`** محلياً بالكامل على جهازك أو خادمك الخاص، ويبني رسماً حتمياً عبر **Tree-sitter WASM + PGlite + PageRank**، ويحجب الأسرار خلف **جدار الخصوصية المحلي**، ويتحقق من كل ثغرة عبر وكيل مستقل وإثباتات Z3 SMT، ويصدر **إيصالات ضمان PR** مشفرة.
+تقتطع معظم أدوات المراجعة الذكية أول 8–10 ملفات فقط أو تقص الملفات الكبيرة عند `10,000` حرف، وترسل شيفرتك المصدرية إلى خوادم سحابية وسيطة دون فهم رسم التبعيات (AST Graph). على النقيض تماماً، يعمل **CodePulse `v3.4.2`** محلياً بالكامل على جهازك أو خادمك الخاص، ويبني رسماً حتمياً عبر **Tree-sitter WASM + PGlite + PageRank**، ويحجب الأسرار خلف **جدار الخصوصية المحلي**، ويتحقق من كل ثغرة عبر وكيل مستقل وإثباتات Z3 SMT، ويصدر **إيصالات ضمان PR** مشفرة.
 
 ```bash
 # 1. Initialize .codepulse.yml, GitHub SARIF gate, signed baseline & staged git hook
@@ -127,10 +127,11 @@ npx -y @codepulse-oss/cli@3 verify-runtime --url http://127.0.0.1:4310
 npx -y @codepulse-oss/cli@3 ui
 ```
 
-### Release Timeline (`v1.0.0` -> `v3.4.1`)
+### Release Timeline (`v1.0.0` -> `v3.4.2`)
 
 | Release | Key Engineering Milestones |
 | --- | --- |
+| `v3.4.2` | **89-provider registry** with live model discovery, dedicated Free Models section & `A -> Z` search, **4-layer AppSec/AI harness** (`200+` secret rules, `122` SPA-safe passive Nuclei probes, `82` IaC rules, Adversarial Defense Counsel verifier + 2-primitive Attack-Chain promotion, scope-locked `codepulse pentest`, MCP poisoning & LLM red-team probes, `codepulse engines status` blocking `CVE-2026-33634`), **63 MCP tools**, smart build/minified skipping & canonical dedup + Executive Health Score, worker-forwarded **Flight Recorder `FlightAnomalyDetector`**, SHA-pinned CI workflows, **0 `npm audit` vulnerabilities**, & **97.7% F1** on 71-case real-world benchmark (`100.0% P` public CVE benchmark) |
 | `v3.4.1` | **0 vulnerabilities (`npm audit` & `npm audit --omit=dev`)**, **0 open CodeQL security alerts** (`parse5` SVG AST, `DOMParser` / linear tag parsing, DNS-pinned Passive DAST, strict `startsWith` containment, SHA-256 IDs, non-backtracking regex pre-screeners), unified Top-Layer `modal-manager.ts` eliminating 1st-click `#settingsBtn` & modal overlay freezes + OKLCH survival + non-blocking system confirm/prompt dialogs, Retina 2D Canvas per-theme ambient particle engines across all 20 themes (respecting user toggle over OS reduced-motion), and automated multi-OS Air-Gap ZIP release bundling |
 | `v3.4.0` | **98.9% F1** on 71-case real-world benchmark (`0.0% FP`), Cross-Layer Policy/OpenAPI/GraphQL/RoPA Oracle, `@electric-sql/pglite` live SQL migration replay, ephemeral exploit prover (`EXPLOITED -> BLOCKED`), monorepo workspace dependency graph & worktree auto-split, FinOps/CI/CD/Mobile/CSS/Typosquatting scanners, Flaky Detective & Closed-Loop Coverage, Ed25519 offline licenses + OIDC Team Cockpit, **57 MCP tools**, stdio LSP (`extensions/vscode-codepulse`), `@tanstack/table-core` + `shiki` + `cronstrue` UI, Live Activity Flight Recorder SSE drawer, reserved Verifier budget & self-contained Air-Gap bundles |
 | `v3.3.2` | **98.7% F1** on 61-case real-world benchmark (`0.0% FP`), AST-to-Z3 SMT verifier (`z3-solver`), Spectral OpenAPI & `graphql` contract checks, `@zxcvbn-ts`, `magic-string` + `prettier`, `spdx-satisfies` / `ajv` / `sigstore`, `sqlite-vec` + Graphology Louvain + opt-in local embeddings & isolated WebLLM, `undici` DNS-pinning SSRF guard, `dompurify`, ECharts Treemap/Sunburst/Sankey, Satori/`@resvg/resvg-js` LTR/Arabic RTL Scorecards, dependency-free `fflate` OOXML `.xlsx` exporter with formula-injection neutralization (**0 `npm audit --omit=dev` CVEs**), & complete Desktop native/WASM staging with `--liftoff-only` worker stability |
@@ -152,7 +153,7 @@ npx -y @codepulse-oss/cli@3 ui
 
 يعمل CodePulse محلياً بالكامل عبر Electron وFastify وSQLite مع تقسيم الفحص العميق متعدد المراحل دون اقتطاع صامت للسياق.
 
-يمر كل فحص عميق في `v3.4.1` بخط أنابيب متعدد المراحل مع حفظ تقدم SQLite (`scan_checkpoints`) لاستئناف المستودعات الضخمة دون فقدان السياق:
+يمر كل فحص عميق في `v3.4.2` بخط أنابيب متعدد المراحل مع حفظ تقدم SQLite (`scan_checkpoints`) لاستئناف المستودعات الضخمة دون فقدان السياق:
 
 ```mermaid
 flowchart LR
@@ -165,7 +166,7 @@ flowchart LR
     I1["Frameless Desktop & Web Cockpit"]:::surface
     I2["CLI npx & Staged Git Hooks"]:::surface
     I3["6 Git Forges: GH / GL / BB / AZDO / Gitea"]:::surface
-    I4["57 MCP Tools + Stdio LSP"]:::surface
+    I4["63 MCP Tools + Stdio LSP"]:::surface
   end
   subgraph IDX["2. Ingestion & Dependency Graph"]
     direction TB
@@ -191,7 +192,7 @@ flowchart LR
   IN --> IDX --> PIPE --> OUT
 ```
 
-| Mechanism | Legacy (`<=3.1.x`) | `v3.4.1` Multi-Pass Deep Engine | Source Module |
+| Mechanism | Legacy (`<=3.1.x`) | `v3.4.2` Multi-Pass Deep Engine | Source Module |
 | --- | --- | --- | --- |
 | File & diff chunking | `10,000`-char cutoff | Overlapping `250`-line (`20` overlap) line-anchored chunks — zero cutoff | `packages/core/src/review/pipeline-stages.ts` |
 | Pre-flight `Pollinations.ai` sizing | Occasional `HTTP 413` | Semantic slices separated from AI batches + `<= 11,000`B recursive bisection | `packages/core/src/ai/provider.ts` |
@@ -202,7 +203,7 @@ flowchart LR
 
 ## 3. مصفوفة المعمارية والتحقق متعددة الطبقات
 
-كيف يجمع CodePulse v3.4.1 بين التحليل الحتمي والتحقق الرسمي والتشغيل المعزول والحوكمة التشفيرية:
+كيف يجمع CodePulse v3.4.2 بين التحليل الحتمي والتحقق الرسمي والتشغيل المعزول والحوكمة التشفيرية:
 
 | Capability Layer | Implementation | Verification & Security Guarantee | Source Package |
 | --- | --- | --- | --- |
@@ -213,7 +214,7 @@ flowchart LR
 | **Cross-Layer & Blind-Spot Auditors** | Policy/OpenAPI/GraphQL/RoPA Oracle + Taint + LLM Top 10 + FinOps + CI/CD | Cross-checks code against specs/policies; catches Race/IDOR, ReDoS, N+1, Typosquatting | `packages/core/src/audit` |
 | **Dual SEO/GEO, Vitals & Passive DAST** | Source SEO/GEO + Playwright Desktop/Mobile Vitals + `axe-core` | DNS-pinning `undici` SSRF guard, RetireJS/headers, DoH/RDAP/W3C checks | `packages/core/src/audit` |
 | **Auto-Fix, Retest & PR Receipts** | `magic-string` + `prettier` patches in worktree + `codepulse retest` | Regression guard, flaky detective, SHA-256 receipts & Ed25519 audit logs | `packages/core/src/autofix` |
-| **57 MCP Tools, CLI & IDE LSP** | Streamable HTTP / Stdio MCP + lazy CLI + `vscode-languageserver` | Full parity across Desktop Cockpit, CLI, VS Code, Cursor & Antigravity | `packages/mcp`, `packages/cli`, `extensions/*` |
+| **63 MCP Tools, CLI & IDE LSP** | Streamable HTTP / Stdio MCP + lazy CLI + `vscode-languageserver` | Full parity across Desktop Cockpit, CLI, VS Code, Cursor & Antigravity | `packages/mcp`, `packages/cli`, `extensions/*` |
 | **Zero-CVE Reporting & 9 Languages** | `fflate` OOXML `.xlsx` + `sarif-writer` + `satori`/`@resvg` + 9 Locales | XML control-char & formula-injection safe; LTR & Arabic RTL Scorecards | `packages/core/src/output` |
 
 ---
@@ -224,11 +225,11 @@ flowchart LR
 
 | Platform | Recommended Install Command / Artifact | Details |
 | --- | --- | --- |
-| **Zero-Install CLI / UI / MCP** | `npx -y @codepulse-oss/cli@3.4.1 ui` | Launches Cockpit + `/mcp` HTTP + local SQLite Vault |
-| **Windows (`x64`)** | `winget install CodePulse.CodePulse` or `scoop bucket add codepulse https://github.com/codepulse-oss/scoop-codepulse; scoop install codepulse/codepulse` | `CodePulse-Setup-3.4.1-x64.exe` (NSIS + Auto-Restart Updater) & `CodePulse-Portable-3.4.1-x64.exe` |
-| **macOS (`arm64` & `x64`)** | `brew tap codepulse-oss/codepulse && brew install --cask codepulse` | Signed/hashed `CodePulse-3.4.1-arm64.dmg` & `CodePulse-3.4.1-x64.dmg` |
-| **Linux (`x64`)** | `sudo apt install ./CodePulse-3.4.1-amd64.deb` / `.rpm` / `.AppImage` | AppStream `.metainfo.xml`, Snap & Arch `PKGBUILD` included |
-| **Docker (`USER node`)** | `docker run -d -p 4310:4310 -v codepulse-data:/data ghcr.io/codepulse-oss/codepulse:v3.4.1` | Multi-arch (`amd64`/`arm64`) non-root hardened image |
+| **Zero-Install CLI / UI / MCP** | `npx -y @codepulse-oss/cli@3.4.2 ui` | Launches Cockpit + `/mcp` HTTP + local SQLite Vault |
+| **Windows (`x64`)** | `winget install CodePulse.CodePulse` or `scoop bucket add codepulse https://github.com/codepulse-oss/scoop-codepulse; scoop install codepulse/codepulse` | `CodePulse-Setup-3.4.2-x64.exe` (NSIS + Auto-Restart Updater) & `CodePulse-Portable-3.4.2-x64.exe` |
+| **macOS (`arm64` & `x64`)** | `brew tap codepulse-oss/codepulse && brew install --cask codepulse` | Signed/hashed `CodePulse-3.4.2-arm64.dmg` & `CodePulse-3.4.2-x64.dmg` |
+| **Linux (`x64`)** | `sudo apt install ./CodePulse-3.4.2-amd64.deb` / `.rpm` / `.AppImage` | AppStream `.metainfo.xml`, Snap & Arch `PKGBUILD` included |
+| **Docker (`USER node`)** | `docker run -d -p 4310:4310 -v codepulse-data:/data ghcr.io/codepulse-oss/codepulse:v3.4.2` | Multi-arch (`amd64`/`arm64`) non-root hardened image |
 | **IDEs (VS Code / Cursor / JetBrains)** | `extensions/vscode-codepulse` (Open VSX) & `extensions/jetbrains-codepulse` | Inline SAST diagnostics & 1-click scan triggers |
 
 ---
@@ -340,9 +341,9 @@ flowchart LR
 
 ---
 
-## 9. موجه الأوامر CLI وخادم MCP بـ 57 أداة وLSP والمحادثة `@`
+## 9. موجه الأوامر CLI وخادم MCP بـ 63 أداة وLSP والمحادثة `@`
 
-أتمت كل تدقيق عبر سطر الأوامر CLI أو اربط Antigravity وCursor وClaude Code وCodex وWindsurf عبر جميع أدوات MCP الـ 57 وخادم LSP.
+أتمت كل تدقيق عبر سطر الأوامر CLI أو اربط Antigravity وCursor وClaude Code وCodex وWindsurf عبر جميع أدوات MCP الـ 63 وخادم LSP.
 
 ```json
 {
@@ -351,7 +352,7 @@ flowchart LR
       "command": "npx",
       "args": [
         "-y",
-        "@codepulse-oss/cli@3.4.1",
+        "@codepulse-oss/cli@3.4.2",
         "mcp",
         "--stdio"
       ]
@@ -363,7 +364,7 @@ flowchart LR
 - **Universal 6 Git Forges:** GitHub Cloud/Enterprise (`@codepulsebot` auto-resolved app installation or PAT/CLI), GitLab Cloud/Self-Hosted, Bitbucket Cloud/Data Center, Azure DevOps (`api-version=7.1`), Gitea / Forgejo / Codeberg, and Private SSH/HTTPS Git.
 - **Programmatic MIT SDK:** `import { CodePulseHttpClient } from "@codepulse-oss/mcp-client-sdk";`
 
-<details><summary><strong>Expand All 57 Full-Parity Closed-Loop MCP Tools</strong></summary>
+<details><summary><strong>Expand All 63 Full-Parity Closed-Loop MCP Tools</strong></summary>
 
 | # | Tool Name | Purpose |
 | ---: | --- | --- |
@@ -424,14 +425,20 @@ flowchart LR
 | 55 | `codepulse_correlate_incident` | Correlate stack traces & production error signatures against repository symbols and git blame |
 | 56 | `codepulse_check_constitution` | Validate code/patches deterministically against compiled `.codepulse/constitution.yml` rules |
 | 57 | `codepulse_export_diagnostics` | Export secret-redacted Flight Recorder diagnostics and environment telemetry bundles |
+| 58 | `codepulse_engines_status` | Inspect installed optional security engines, versions, and CVE-2026-33634 safety status |
+| 59 | `codepulse_attack_surface` | Map HTTP/GraphQL/RPC/webhook entrypoints, auth guards, ownership checks, and reachable sinks |
+| 60 | `codepulse_trace_taint` | Trace cross-file taint flows from untrusted sources to sensitive sinks |
+| 61 | `codepulse_run_active_proof` | Run fail-closed loopback/authorized non-destructive active exploit proof probes |
+| 62 | `codepulse_audit_mcp_configs` | Audit MCP configs and agent skills for prompt poisoning, zero-width chars, and shadowing |
+| 63 | `codepulse_llm_redteam_probe` | Execute benign canary LLM red-team probes against configured endpoints |
 
 </details>
 
 ---
 
-## 10. خزينة الـ 15 مزوداً، Pollinations.ai و7 واجهات استخبارات مجانية
+## 10. خزينة الـ 89 مزوداً، Pollinations.ai و7 واجهات استخبارات مجانية
 
-أدر ملفات مفاتيح مشفرة غير محدودة عبر 15 مزود ذكاء اصطناعي (مع Pollinations.ai المجاني والخوادم المحلية) إضافة إلى 7 واجهات استخبارات تهديدات عامة بلا مفاتيح.
+أدر ملفات مفاتيح مشفرة غير محدودة عبر 89 مزود ذكاء اصطناعي (مع Pollinations.ai المجاني والخوادم المحلية) إضافة إلى 7 واجهات استخبارات تهديدات عامة بلا مفاتيح.
 
 ```mermaid
 flowchart LR
@@ -490,7 +497,7 @@ architecture:
 pr_review:
   auto_post_comments: false
   enable_pr_guarantee_receipt: true
-  attribution: "Reviewed by CodePulse v3.4.1"
+  attribution: "Reviewed by CodePulse v3.4.2"
 ```
 
 ```yaml
@@ -531,7 +538,7 @@ jobs:
         with:
           node-version: "22"
       - name: Run CodePulse Hybrid AST + SAST + SARIF
-        run: npx -y @codepulse-oss/cli@3.4.1 scan --target branch_diff --mode comprehensive --format sarif --out codepulse.sarif --fail-on-blocker
+        run: npx -y @codepulse-oss/cli@3.4.2 scan --target branch_diff --mode comprehensive --format sarif --out codepulse.sarif --fail-on-blocker
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload SARIF
@@ -547,8 +554,8 @@ codepulse_mr_audit:
   image: node:22-alpine
   stage: test
   script:
-    - npx -y @codepulse-oss/cli@3.4.1 scan --target branch_diff --mode security --fail-on-blocker
-    - npx -y @codepulse-oss/cli@3.4.1 retest
+    - npx -y @codepulse-oss/cli@3.4.2 scan --target branch_diff --mode security --fail-on-blocker
+    - npx -y @codepulse-oss/cli@3.4.2 retest
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 ```
@@ -557,7 +564,7 @@ codepulse_mr_audit:
 # Self-Hosted Docker Compose Workbench (compose.yml)
 services:
   codepulse:
-    image: ghcr.io/codepulse-oss/codepulse:v3.4.1
+    image: ghcr.io/codepulse-oss/codepulse:v3.4.2
     restart: unless-stopped
     ports:
       - "127.0.0.1:4310:4310"
@@ -576,7 +583,7 @@ volumes:
 
 ## 13. المعايير القابلة لإعادة الإنتاج والتحقق الذاتي
 
-معايير قياس شفافة تشمل حزمة العالم الحقيقي متعددة المحركات (`98.9% F1` لـ 71 حالة)، وحزمة الثغرات العامة 28 حالة، وحزمة AACR 18 حالة، ونتائج الفحص الذاتي لـ CodePulse.
+معايير قياس شفافة تشمل حزمة العالم الحقيقي متعددة المحركات (`97.7% F1` لـ 71 حالة)، وحزمة الثغرات العامة 28 حالة، وحزمة AACR 18 حالة، ونتائج الفحص الذاتي لـ CodePulse.
 
 | Suite | Command | Precision | Recall | F1 Score | Notes |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -613,7 +620,7 @@ Full REST/SSE/WS endpoints, SQLite table schemas & deep CI guides live in the [*
 | --- | --- | --- |
 | `@codepulse-oss/core` | `AGPL-3.0-only` | 36-grammar WASM AST, PageRank, SAST, SQL/RLS, Taint, LLM Top 10, Race/IDOR, SEO/GEO, Passive DAST, Checkpoints & Receipts |
 | `@codepulse-oss/github` | `AGPL-3.0-only` | 6 Git Forges adapters, Device Flow, PR comments, Check Runs & shallow public cloner |
-| `@codepulse-oss/mcp` & `@codepulse-oss/cli` | `AGPL-3.0-only` | 57-tool full-parity MCP Server (`Stdio`/`HTTP`) & lazy-routed CLI |
+| `@codepulse-oss/mcp` & `@codepulse-oss/cli` | `AGPL-3.0-only` | 63-tool full-parity MCP Server (`Stdio`/`HTTP`) & lazy-routed CLI |
 | `@codepulse-oss/mcp-client-sdk` | `MIT` | Lightweight programmatic TypeScript client SDK |
 | `@codepulse-oss/web` & `@codepulse-oss/desktop` | `AGPL-3.0-only` | Fastify SSE/WS Workbench (`9` locales, 20 themes, `@tanstack/table-core`) & sandboxed Electron Desktop app |
 | `extensions/*` & `infra/*` | `AGPL-3.0-only` | VS Code / Open VSX (`stdio` LSP) & JetBrains extensions + Cloudflare telemetry & bot broker |

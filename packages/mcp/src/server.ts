@@ -14,6 +14,7 @@ import { registerPrTools } from './tools/pr.js';
 import { registerIncidentTools } from './tools/incidents.js';
 import { registerConstitutionTools } from './tools/constitution.js';
 import { registerDiagnosticsTools } from './tools/diagnostics.js';
+import { registerSecurityHarnessTools } from './tools/security-harness.js';
 import { registerMcpResourcesAndPrompts } from './resources.js';
 
 export { CODEPULSE_MCP_TOOL_COUNT };
@@ -53,6 +54,7 @@ export function createCodePulseMcpServer(deps: McpServerDeps): McpServer {
   registerIncidentTools(ctx);
   registerConstitutionTools(ctx);
   registerDiagnosticsTools(ctx);
+  registerSecurityHarnessTools(ctx);
   registerMcpResourcesAndPrompts(ctx);
 
   return server;

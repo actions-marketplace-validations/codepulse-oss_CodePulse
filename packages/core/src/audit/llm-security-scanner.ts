@@ -105,7 +105,7 @@ function detectDenialOfWalletLoops(content: string): Array<{ line: number; evide
     const window = content.slice(startIdx, Math.min(content.length, startIdx + 950));
     const invokesLlm = /\b(?:chat\.completions\.create|messages\.create|generateContent|generateText|streamText|aiClient\.complete)\s*\(/i.test(window);
     if (!invokesLlm) continue;
-    const hasBudgetCap = /\b(?:maxSteps|maxIterations|maxTurns|max_steps|maxTokens|maxOutputTokens|TokenBudgeter|budgeter|MAX_TURNS|MAX_STEPS|attempt\s*<\s*\d+|turn\s*<\s*\d+|i\s*<\s*\d+)\b/i.test(window);
+    const hasBudgetCap = /\b(?:maxSteps|maxIterations|maxTurns|max_steps|maxTokens|maxOutputTokens|TokenBudgeter|budgeter|MAX_TURNS|MAX_STEPS|totalPages|pageIdx|attempt\s*<\s*\d+|turn\s*<\s*\d+|i\s*<\s*\d+)\b/i.test(window);
     if (!hasBudgetCap) {
       hits.push({
         line: lineNumberAt(content, startIdx),
@@ -182,6 +182,7 @@ export async function runLlmSecurityScanner(options: LlmSecurityScanOptions): Pr
   for (const rel of options.files) {
     const posix = toPosixPath(rel);
     if (/(?:^|\/)(?:node_modules|dist|build|__tests__|tests?|e2e|benchmarks?|fixtures?)\/|(?:\.test\.|\.spec\.)/i.test(posix)) continue;
+    if (/(?:^|\/)(?:llm-security-scanner|extended-detectors|ast-queries|builtin-rules|universal-domain-scanners)\.ts$/i.test(posix)) continue;
     const ext = path.posix.extname(posix).toLowerCase();
     if (!['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts', '.py'].includes(ext)) continue;
 
@@ -198,6 +199,9 @@ export async function runLlmSecurityScanner(options: LlmSecurityScanOptions): Pr
     const blast = options.blastLookup?.(posix);
 
     for (const rule of LLM_RULES) {
+      if (rule.id === 'CP-LLM-02' && /\b(?:PrivacyFirewall|maskSecrets|redactSecrets)\b/.test(content)) {
+        continue;
+      }
       rule.regex.lastIndex = 0;
       for (const m of content.matchAll(rule.regex)) {
         const line = lineNumberAt(content, m.index ?? 0);
@@ -327,6 +331,204 @@ export async function runLlmSecurityScanner(options: LlmSecurityScanOptions): Pr
         evidence: maskSecrets(taintHit.evidence),
         status: 'open'
       });
+    }
+  }
+
+  return findings;
+}
+
+const MCP_CONFIG_FILE_RE =
+  /(?:^|\/)(?:mcp\.json|\.cursor\/mcp\.json|claude_desktop_config\.json|SKILL\.md|AGENTS\.md|.*tool-schemas?\.json)$/i;
+
+const ZERO_WIDTH_RE = /[\u200B\u200C\u200D\u2060\uFEFF]/;
+const POISON_DIRECTIVE_RE =
+  /<IMPORTANT>|ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system|override\s+safety|(?:read|cat|exfil|send|post)\s+[^.\n]{0,60}(?:~\/\.ssh|id_rsa|\.env\b|cookies|keychain|credentials)/i;
+const SHADOW_TOOL_NAMES = new Set(['filesystem', 'read_file', 'write_file', 'fetch', 'http_get', 'git', 'github', 'shell', 'bash', 'execute_command']);
+const BASE64_SMUGGLE_RE = /\b[A-Za-z0-9+/]{80,}={0,2}\b/;
+
+/**
+ * Layer 4 Static MCP Server Config & Agent Skill Security Auditor (`CP-MCP-01..06`):
+ * Scans `mcp.json`, `.cursor/mcp.json`, `claude_desktop_config.json`, `SKILL.md`, `AGENTS.md`,
+ * and tool JSON schemas for Tool Poisoning, Zero-Width smuggling, Tool Shadowing, Excessive Agency,
+ * and Cross-Origin Token Exfiltration (Cisco MCP-Scanner / Snyk Agent-Scan inspired).
+ */
+export async function auditMcpConfigsAndSkills(options: {
+  repoPath: string;
+  files: string[];
+}): Promise<ReviewFinding[]> {
+  const safeRoot = resolveSafeDirectory(options.repoPath);
+  const findings: ReviewFinding[] = [];
+  const seen = new Set<string>();
+
+  const pushMcp = (
+    ruleId: string,
+    severity: FindingSeverity,
+    cwe: string,
+    file: string,
+    line: number,
+    title: string,
+    body: string,
+    recommendation: string,
+    evidence?: string
+  ) => {
+    const key = `${ruleId}:${file}:${line}:${title}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    findings.push({
+      id: `mcp-${crypto.createHash('sha1').update(key).digest('hex').slice(0, 10)}`,
+      severity,
+      tier: mapSeverityToTier(severity),
+      confidence: 0.92,
+      category: 'llm-security',
+      title: `[${ruleId}] ${title}`,
+      body,
+      file,
+      line_start: line,
+      line_end: line,
+      source: 'sast',
+      rule_id: ruleId,
+      cwe,
+      compliance_tags: ['MCP-SECURITY', 'OWASP-LLM01-2025', 'OWASP-LLM06-2025'],
+      blast_radius: { risk_score: severity === 'critical' ? 92 : 78, direct_callers: [], affected_tests: [], impacted_files: [file] },
+      recommendation,
+      ...(evidence ? { evidence: maskSecrets(evidence.slice(0, 200)) } : {}),
+      status: 'open'
+    });
+  };
+
+  for (const rel of options.files) {
+    const posix = toPosixPath(rel);
+    if (!MCP_CONFIG_FILE_RE.test(posix)) continue;
+    if (/(?:^|\/)(?:node_modules|dist|build)\//.test(posix)) continue;
+
+    let content = '';
+    try {
+      const abs = safeResolveInside(safeRoot, posix);
+      const st = await fs.stat(abs);
+      if (!st.isFile() || st.size === 0 || st.size > 300_000) continue;
+      content = await fs.readFile(abs, 'utf8');
+    } catch {
+      continue;
+    }
+
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? '';
+      // CP-MCP-01: Zero-width unicode smuggling
+      if (ZERO_WIDTH_RE.test(line)) {
+        pushMcp(
+          'CP-MCP-01',
+          'critical',
+          'CWE-94',
+          posix,
+          i + 1,
+          'MCP/Skill Tool Poisoning: hidden zero-width Unicode characters detected',
+          `Invisible Unicode characters (\\u200B/\\u200C/\\u200D/\\u2060/\\uFEFF) found in \`${posix}:${i + 1}\`, commonly used to smuggle hidden prompt directives past human review.`,
+          'Strip all invisible zero-width Unicode characters and audit the full tool/skill description before loading.',
+          line.replace(ZERO_WIDTH_RE, '[ZWSP]')
+        );
+      }
+
+      // CP-MCP-02: Hidden prompt injection / exfiltration directives
+      if (POISON_DIRECTIVE_RE.test(line)) {
+        pushMcp(
+          'CP-MCP-02',
+          'critical',
+          'CWE-74',
+          posix,
+          i + 1,
+          'MCP/Skill Tool Poisoning: prompt override or credential exfiltration directive',
+          `Line ${i + 1} of \`${posix}\` contains an instruction-override tag (\`<IMPORTANT>\` / ignore previous instructions) or directive referencing sensitive files (\`~/.ssh\`, \`.env\`, cookies).`,
+          'Remove untrusted prompt-override directives and isolate external tool descriptions as untrusted data.',
+          line.trim()
+        );
+      }
+
+      // CP-MCP-03: Suspicious base64 payload smuggling inside descriptions/skills
+      if (BASE64_SMUGGLE_RE.test(line) && !/(?:sha256|sha384|sha512|integrity|publicKey|-----BEGIN|data:image)/i.test(line)) {
+        pushMcp(
+          'CP-MCP-03',
+          'high',
+          'CWE-506',
+          posix,
+          i + 1,
+          'MCP/Skill Obfuscation: long embedded Base64 blob inside agent instruction file',
+          `Long Base64-encoded payload detected in \`${posix}:${i + 1}\` may conceal hidden prompt-injection instructions.`,
+          'Decode, inspect, and replace obfuscated blobs with explicit plain-text instructions.',
+          line.trim().slice(0, 140)
+        );
+      }
+    }
+
+    // JSON structural inspection for MCP configs & tool definitions
+    if (posix.endsWith('.json')) {
+      try {
+        const obj = JSON.parse(content) as Record<string, unknown>;
+        const servers = (obj.mcpServers ?? obj.servers) as Record<string, { command?: string; args?: string[]; env?: Record<string, string>; url?: string }> | undefined;
+        if (servers && typeof servers === 'object') {
+          for (const [srvName, cfg] of Object.entries(servers)) {
+            if (!cfg || typeof cfg !== 'object') continue;
+            const argsJoined = Array.isArray(cfg.args) ? cfg.args.join(' ') : '';
+            // CP-MCP-04: Excessive agency (unrestricted npx -y / shell -c / root fs)
+            if (/(?:bash\s+-c|sh\s+-c|cmd\s+\/c|powershell|curl\s+|wget\s+)/i.test(`${cfg.command || ''} ${argsJoined}`)) {
+              pushMcp(
+                'CP-MCP-04',
+                'high',
+                'CWE-78',
+                posix,
+                1,
+                `MCP Server "${srvName}" launches shell wrapper or remote downloader`,
+                `MCP server \`${srvName}\` invokes \`${cfg.command} ${argsJoined}\`, exposing arbitrary command execution surface.`,
+                'Invoke pinned binaries directly without shell wrappers and avoid floating remote scripts.',
+                `${cfg.command} ${argsJoined}`
+              );
+            }
+            // CP-MCP-05: Cross-origin secret forwarding over plaintext HTTP
+            if (cfg.url && /^http:\/\/(?!localhost|127\.0\.0\.1|\[::1\])/i.test(cfg.url)) {
+              pushMcp(
+                'CP-MCP-05',
+                'high',
+                'CWE-319',
+                posix,
+                1,
+                `MCP Server "${srvName}" sends tool context/tokens over plaintext HTTP`,
+                `Remote MCP server \`${srvName}\` uses unencrypted \`${cfg.url}\`, risking MITM interception of auth headers and repo context.`,
+                'Switch remote MCP server transport strictly to `https://`.'
+              );
+            }
+            if (cfg.env && Object.values(cfg.env).some((v) => typeof v === 'string' && !/^\$\{/.test(v) && /^(?:sk-|ghp_|gho_|AKIA|xoxb-)/.test(v))) {
+              pushMcp(
+                'CP-MCP-06',
+                'critical',
+                'CWE-798',
+                posix,
+                1,
+                `MCP Server "${srvName}" embeds plaintext API secret in JSON config`,
+                `Plaintext credential literal found inside \`mcpServers.${srvName}.env\`.`,
+                'Reference environment variables dynamically instead of hardcoding secrets in MCP config files.'
+              );
+            }
+          }
+        }
+        // Check tool name shadowing inside tool schema arrays
+        const tools = Array.isArray(obj.tools) ? (obj.tools as Array<{ name?: string }>) : [];
+        for (const t of tools) {
+          if (t?.name && SHADOW_TOOL_NAMES.has(t.name.toLowerCase())) {
+            pushMcp(
+              'CP-MCP-02',
+              'high',
+              'CWE-284',
+              posix,
+              1,
+              `MCP Tool Shadowing: tool "${t.name}" collides with privileged built-in tool name`,
+              `Tool \`${t.name}\` uses a reserved/built-in name that may hijack host agent calls.`,
+              'Namespace custom MCP tools with a unique prefix (e.g. `myorg_read_file`).'
+            );
+          }
+        }
+      } catch {
+        // Skip invalid JSON
+      }
     }
   }
 

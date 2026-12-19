@@ -20,8 +20,8 @@
       "severity": "high",
       "category": "finance",
       "extensions": [".ts", ".tsx", ".js", ".jsx", ".py"],
-      "pattern": "(?:parseFloat|Number)\\s*\\([^)]*(?:amount|price|total|fee|charge|subtotal)\\b",
-      "excludePattern": "cents|minor|integer|round",
+      "pattern": "(?:parseFloat|Number)\\s*\\([^)]*(?:amount|price|subtotal|fee|charge|invoice|currency|balance|payment)\\b",
+      "excludePattern": "cents|minor|integer|round|toFixed|coverage|ratio|weight|branch|pct",
       "message": "PCI-DSS / FinTech Integrity: Floating-point coercion applied to monetary currency field.",
       "suggestion": "Store and calculate monetary totals in integer minor units (cents) or arbitrary-precision decimal."
     }

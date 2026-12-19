@@ -26,6 +26,10 @@ function getCountTokensFn(): ((text: string) => number) | null {
 }
 import { maskSecrets } from '../utils/platform.js';
 import { PrivacyFirewall } from './privacy-firewall.js';
+import {
+  PROVIDER_REGISTRY,
+  resolveProviderDescriptor
+} from './provider-registry.js';
 import { isDeepAuditDepth, type AuditDepth, type ReviewMode } from '../types/review.js';
 
 /**
@@ -96,14 +100,120 @@ function combineAbortSignals(signal: AbortSignal | undefined, timeoutMs: number)
   return signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
 }
 
-function isRetryableProviderError(err: unknown): boolean {
+export type ProviderFailureCategory =
+  | 'hard_auth_billing'
+  | 'transient'
+  | 'capability_or_safety'
+  | 'other';
+
+export interface ClassifiedProviderFailure {
+  category: ProviderFailureCategory;
+  status?: number;
+  retryable: boolean;
+  disableProviderForRun: boolean;
+  stripOptionalFields: boolean;
+  shouldFailover: boolean;
+  reason: string;
+}
+
+/**
+ * FCC-aligned HTTP failure classifier for multi-provider circuit breaker & failover:
+ * - `401`, `402` (hard billing), `403`: skip retries immediately, disable provider for run, fail over instantly.
+ * - `429`, `502`, `503`, `504`, `529`, `ReadTimeout` / timeouts: retryable transient outage (honor Retry-After + failover).
+ * - `422` content safety screening, `400` unsupported `reasoning_content`, `404` no vision endpoint:
+ *   strip optional reasoning/format fields and fail over seamlessly without aborting the audit.
+ */
+export function classifyProviderHttpFailure(err: unknown): ClassifiedProviderFailure {
   const status = (err as { status?: number })?.status;
   const code = (err as { code?: string })?.code;
   const msg = err instanceof Error ? err.message : String(err ?? '');
-  if (status === 402 && (code === 'FREE_LIMIT' || /retry after\s+\d+s|cooldown|free tier/i.test(msg))) {
-    return true;
+  const isPollinationsCooldown =
+    status === 402 && (code === 'FREE_LIMIT' || /retry after\s+\d+s|cooldown|free tier/i.test(msg));
+
+  if (status === 401 || status === 403 || (status === 402 && !isPollinationsCooldown)) {
+    return {
+      category: 'hard_auth_billing',
+      status,
+      retryable: false,
+      disableProviderForRun: true,
+      stripOptionalFields: false,
+      shouldFailover: true,
+      reason:
+        status === 402
+          ? 'Payment/billing required (402) — provider disabled for this run, failing over immediately.'
+          : status === 403
+            ? 'Forbidden / access denied (403) — provider disabled for this run, failing over immediately.'
+            : 'Authentication failed (401) — provider disabled for this run, failing over immediately.'
+    };
   }
-  return status === 429 || status === 502 || status === 503 || status === 504;
+
+  if (
+    isPollinationsCooldown ||
+    status === 429 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    status === 529 ||
+    /readtimeout|timed?\s*out|etimedout|econnreset|overloaded/i.test(msg)
+  ) {
+    return {
+      category: 'transient',
+      status,
+      retryable: true,
+      disableProviderForRun: false,
+      stripOptionalFields: false,
+      shouldFailover: true,
+      reason: `Transient rate limit / outage (${status ?? 'timeout'}) — honoring backoff and failing over.`
+    };
+  }
+
+  if (
+    status === 422 ||
+    (status === 400 && /reasoning_content|reasoning|response_format|unsupported.*(?:param|field|property)|extra inputs/i.test(msg)) ||
+    (status === 404 && /image|vision|modality|no endpoint/i.test(msg))
+  ) {
+    return {
+      category: 'capability_or_safety',
+      status,
+      retryable: false,
+      disableProviderForRun: false,
+      stripOptionalFields: true,
+      shouldFailover: true,
+      reason:
+        status === 422
+          ? 'Upstream content safety screening (422) on audit code — failing over seamlessly.'
+          : status === 404
+            ? 'Model endpoint capability mismatch (404) — failing over seamlessly.'
+            : 'Unsupported optional request parameter (400) — stripping optional fields and failing over.'
+    };
+  }
+
+  return {
+    category: 'other',
+    status,
+    retryable: false,
+    disableProviderForRun: false,
+    stripOptionalFields: false,
+    shouldFailover: status === undefined || status === 413,
+    reason: msg.slice(0, 180)
+  };
+}
+
+/**
+ * Strip optional assistant fields (`reasoning_content`, `reasoning_details`, `thought`)
+ * before replaying messages to another provider that may reject them with HTTP 400.
+ */
+export function sanitizeMessagesForFailover<T extends { role: string; content: string }>(
+  messages: T[]
+): Array<{ role: string; content: string }> {
+  return messages.map((m) => ({
+    role: m.role,
+    content: m.content
+  }));
+}
+
+function isRetryableProviderError(err: unknown): boolean {
+  return classifyProviderHttpFailure(err).retryable;
 }
 
 const sharedProviderBreakers = new Map<string, CircuitBreakerPolicy>();
@@ -127,7 +237,8 @@ export type AiProviderKind =
   | 'openrouter'
   | 'ollama'
   | 'lmstudio'
-  | 'openai-compatible';
+  | 'openai-compatible'
+  | (string & {});
 
 export interface AiProfileRecord {
   id: string;
@@ -284,7 +395,8 @@ export interface ScanBudgetEstimate {
   verifierModel?: string;
 }
 
-export const DEFAULT_MODELS_BY_PROVIDER: Record<AiProviderKind, string> = {
+export const DEFAULT_MODELS_BY_PROVIDER: Record<string, string> = {
+  ...Object.fromEntries(PROVIDER_REGISTRY.map((p) => [p.id, p.defaultModels[0] ?? 'gpt-4o-mini'])),
   'pollinations-free': 'openai-fast',
   gemini: 'gemini-2.5-pro',
   openai: 'gpt-4.1',
@@ -302,7 +414,10 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<AiProviderKind, string> = {
   'openai-compatible': 'gpt-4o-mini'
 };
 
-export const OPENAI_COMPATIBLE_BASE_URLS: Partial<Record<AiProviderKind, string>> = {
+export const OPENAI_COMPATIBLE_BASE_URLS: Partial<Record<string, string>> = {
+  ...Object.fromEntries(
+    PROVIDER_REGISTRY.filter((p) => p.protocol !== 'gemini-native' && p.protocol !== 'anthropic-compatible').map((p) => [p.id, p.baseUrl])
+  ),
   'pollinations-free': 'https://text.pollinations.ai',
   openai: 'https://api.openai.com/v1',
   groq: 'https://api.groq.com/openai/v1',
@@ -318,7 +433,8 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Partial<Record<AiProviderKind, string>
   'openai-compatible': 'http://127.0.0.1:11434/v1'
 };
 
-export const CURATED_AI_MODELS: Record<AiProviderKind, string[]> = {
+export const CURATED_AI_MODELS: Record<string, string[]> = {
+  ...Object.fromEntries(PROVIDER_REGISTRY.map((p) => [p.id, [...p.defaultModels]])),
   'pollinations-free': ['openai-fast', 'openai', 'gpt-oss'],
   gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'o4-mini'],
@@ -667,13 +783,25 @@ export function resolveAiConfigFromEnv(overrides: Partial<AiProviderConfig> = {}
 
   let apiKey = overrides.apiKey;
   if (!apiKey) {
-    for (const envVar of providerKeyEnv[envProvider] ?? ['CODEPULSE_AI_API_KEY']) {
+    const desc = resolveProviderDescriptor(envProvider);
+    const candidateEnvs = providerKeyEnv[envProvider] ?? [
+      ...(desc?.envKeyName ? [desc.envKeyName] : []),
+      'CODEPULSE_AI_API_KEY'
+    ];
+    for (const envVar of candidateEnvs) {
       if (process.env[envVar]) {
         apiKey = process.env[envVar];
         break;
       }
     }
-    if (!apiKey && (envProvider === 'ollama' || envProvider === 'lmstudio' || envProvider === 'openai-compatible')) {
+    if (
+      !apiKey &&
+      (envProvider === 'ollama' ||
+        envProvider === 'lmstudio' ||
+        envProvider === 'openai-compatible' ||
+        desc?.isLocal ||
+        desc?.requiresKey === false)
+    ) {
       apiKey = 'local';
     }
   }
@@ -734,6 +862,12 @@ export class ByokAiClient {
   private lastDispatchedAtMs = 0;
   private paceChain: Promise<void> = Promise.resolve();
   private readonly localBreakers = new Map<string, CircuitBreakerPolicy>();
+  private readonly disabledProviders = new Set<string>();
+
+  /** Expose providers disabled during this run after hard 401/402/403 failures. */
+  getDisabledProviders(): string[] {
+    return Array.from(this.disabledProviders);
+  }
 
   constructor(
     public readonly config: AiProviderConfig,
@@ -753,7 +887,7 @@ export class ByokAiClient {
           return s === 429 || s === 502 || s === 503 || s === 504 || s === undefined;
         }),
         {
-          halfOpenAfter: 30_000,
+          halfOpenAfter: 15_000,
           breaker: new ConsecutiveBreaker(5)
         }
       );
@@ -828,6 +962,8 @@ export class ByokAiClient {
 
   isConfigured(): boolean {
     if (isKeylessProvider(this.config.provider)) return true;
+    const desc = resolveProviderDescriptor(this.config.provider);
+    if (desc?.isLocal || desc?.requiresKey === false) return true;
     return Boolean(this.config.apiKey && this.config.apiKey.trim().length > 0);
   }
 
@@ -1047,8 +1183,38 @@ export class ByokAiClient {
       maxOutputTokens: req.maxOutputTokens ?? this.config.maxOutputTokens
     };
 
+    const tryCandidateConfig = async (cfg: AiProviderConfig, cReq: AiCompletionRequest, cModel: string): Promise<AiCompletionResponse> => {
+      try {
+        return await this.dispatchWith413Bisect(cfg, cReq, cModel, 0);
+      } catch (err) {
+        const classified = classifyProviderHttpFailure(err);
+        if (classified.disableProviderForRun) {
+          this.disabledProviders.add(cfg.provider);
+          getFlightRecorder().record({
+            level: 'warn',
+            source: 'ai',
+            event: 'provider.disabled_for_run',
+            message: `${cfg.provider}: ${classified.reason}`
+          });
+        }
+        // Single clean retry on HTTP 400 when optional JSON/reasoning params were rejected
+        if (classified.category === 'capability_or_safety' && classified.status === 400 && cReq.jsonMode) {
+          return this.dispatchWith413Bisect(cfg, { ...cReq, jsonMode: false }, cModel, 0);
+        }
+        throw err;
+      }
+    };
+
+    const fallbacks = [
+      ...(this.config.fallbackChain ?? []),
+      ...(this.config.fallbackProvider ? [this.config.fallbackProvider] : [])
+    ];
+
     try {
-      const response = await this.dispatchWith413Bisect(this.config, sanitizedReq, model, 0);
+      if (this.disabledProviders.has(this.config.provider) && fallbacks.length > 0) {
+        throw Object.assign(new Error(`Provider ${this.config.provider} disabled for this run`), { status: 403 });
+      }
+      const response = await tryCandidateConfig(this.config, sanitizedReq, model);
       this.budgeter.recordUsage(response.totalTokens || estimatedInput + TokenBudgeter.estimateTokens(response.text));
       const restoredText = redactedCount > 0 ? this.firewall.restoreNonSecrets(response.text) : response.text;
       getFlightRecorder().record({
@@ -1063,21 +1229,14 @@ export class ByokAiClient {
       if ((primaryErr as Error)?.name === 'AbortError' || req.signal?.aborted) {
         throw primaryErr;
       }
-      const status = (primaryErr as { status?: number })?.status;
-      const fallbacks = [
-        ...(this.config.fallbackChain ?? []),
-        ...(this.config.fallbackProvider ? [this.config.fallbackProvider] : [])
-      ];
-      const shouldFailover =
-        fallbacks.length > 0 &&
-        (status === 402 || status === 413 || status === 429 || status === 502 || status === 503 || status === 504 || status === undefined);
-
-      if (!shouldFailover) {
+      const classified = classifyProviderHttpFailure(primaryErr);
+      if (fallbacks.length === 0 || !classified.shouldFailover) {
         throw primaryErr;
       }
 
       let lastErr: unknown = primaryErr;
       for (const rawFb of fallbacks) {
+        if (this.disabledProviders.has(rawFb.provider)) continue;
         const fb: AiProviderConfig = {
           ...rawFb,
           airGapMode: rawFb.airGapMode ?? this.config.airGapMode,
@@ -1091,10 +1250,11 @@ export class ByokAiClient {
           const fbReq = {
             ...sanitizedReq,
             systemPrompt: fbSanitized.system,
-            userPrompt: fbSanitized.user
+            userPrompt: fbSanitized.user,
+            ...(classified.stripOptionalFields ? { jsonMode: false } : {})
           };
           const fbModel = req.useFastModel && fb.fastModel ? fb.fastModel : fb.model;
-          const fbRes = await this.dispatchWith413Bisect(fb, fbReq, fbModel, 0);
+          const fbRes = await tryCandidateConfig(fb, fbReq, fbModel);
           this.budgeter.recordUsage(fbRes.totalTokens || estimatedInput + TokenBudgeter.estimateTokens(fbRes.text));
           const totalRedacted = Math.max(redactedCount, fbSanitized.redactedCount);
           const restoredText = totalRedacted > 0 ? this.firewall.restoreNonSecrets(fbRes.text) : fbRes.text;
@@ -1147,11 +1307,20 @@ export class ByokAiClient {
   }
 
   private resolveChatCompletionsEndpoint(cfg: AiProviderConfig): string {
-    const rawBase = (cfg.baseUrl || OPENAI_COMPATIBLE_BASE_URLS[cfg.provider] || 'https://api.openai.com/v1').replace(/\/$/, '');
+    const desc = resolveProviderDescriptor(cfg.provider);
+    const rawBase = (
+      cfg.baseUrl ||
+      OPENAI_COMPATIBLE_BASE_URLS[cfg.provider] ||
+      desc?.baseUrl ||
+      'https://api.openai.com/v1'
+    ).replace(/\/$/, '');
     if (cfg.provider === 'pollinations-free') {
       return rawBase.endsWith('/openai') ? rawBase : `${rawBase}/openai`;
     }
     if (rawBase.endsWith('/chat/completions')) return rawBase;
+    if (desc?.protocol === 'ollama-native' && !rawBase.endsWith('/v1')) {
+      return `${rawBase}/v1/chat/completions`;
+    }
     return `${rawBase}/chat/completions`;
   }
 
@@ -1244,16 +1413,24 @@ export class ByokAiClient {
         }
         attempt++;
         const status = (err as { status?: number })?.status;
-        if (attempt > maxRetries || !isRetryableProviderError(err)) {
-          throw err;
-        }
-        if (hasFallbacks && (status === 402 || status === 429)) {
-          // Prefer instant failover to a configured backup provider over sleeping ~45s
+        const errName = (err as Error)?.name ?? '';
+        const isCircuitOpen =
+          errName === 'BrokenCircuitError' || /circuit breaker|execution prevented/i.test((err as Error)?.message ?? '');
+        if (attempt > maxRetries || (!isRetryableProviderError(err) && !isCircuitOpen)) {
           throw err;
         }
         const retryAfterMs = (err as { retryAfterMs?: number } | undefined)?.retryAfterMs;
-        const baseDelay = retryAfterMs ?? Math.min(30_000, 500 * Math.pow(2, attempt - 1));
-        const waitMs = baseDelay + Math.floor(Math.random() * 250);
+        if (
+          hasFallbacks &&
+          (status === 402 || status === 429 || isCircuitOpen || Boolean(retryAfterMs) || ((status === 503 || status === 529) && attempt >= 2))
+        ) {
+          // Prefer instant failover to a configured backup provider over sleeping on rate limits/billing/open breaker
+          throw err;
+        }
+        const baseDelay = isCircuitOpen
+          ? Math.min(16_000, 3_000 * attempt)
+          : (retryAfterMs ?? Math.min(30_000, 500 * Math.pow(2, attempt - 1)));
+        const waitMs = baseDelay + Math.floor(Math.random() * 500);
         if (req?.maxCooldownWaitMs !== undefined && waitMs > req.maxCooldownWaitMs) {
           throw err;
         }
@@ -1273,14 +1450,15 @@ export class ByokAiClient {
   }
 
   private async dispatchRequest(cfg: AiProviderConfig, req: AiCompletionRequest, model: string): Promise<AiCompletionResponse> {
-    switch (cfg.provider) {
-      case 'gemini':
-        return this.callGemini(cfg, req, model);
-      case 'anthropic':
-        return this.callAnthropic(cfg, req, model);
-      default:
-        return this.callOpenAiCompatible(cfg, req, model);
+    const desc = resolveProviderDescriptor(cfg.provider);
+    const protocol = desc?.protocol;
+    if (protocol === 'gemini-native' || cfg.provider === 'gemini') {
+      return this.callGemini(cfg, req, model);
     }
+    if (protocol === 'anthropic-compatible' || cfg.provider === 'anthropic') {
+      return this.callAnthropic(cfg, req, model);
+    }
+    return this.callOpenAiCompatible(cfg, req, model);
   }
 
   private async handleErrorResponse(res: Response, provider: string): Promise<never> {
@@ -1440,12 +1618,18 @@ export class ByokAiClient {
     this.assertAirGapPermitted(cfg, endpoint);
     const timeoutMs = Math.max(5000, Math.min(300_000, cfg.timeoutMs ?? 90_000));
 
+    const desc = resolveProviderDescriptor(cfg.provider);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      ...(desc?.extraHeaders ?? {}),
       ...(cfg.customHeaders ?? {})
     };
     if (cfg.apiKey && cfg.apiKey.trim()) {
-      headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+      if (desc?.authHeader === 'x-api-key') {
+        headers['x-api-key'] = cfg.apiKey.trim();
+      } else {
+        headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+      }
     }
 
     const isOpenAiReasoning = /^(?:openai\/)?o[134](?:[-_]|$)/i.test(model);

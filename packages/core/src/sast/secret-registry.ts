@@ -1,3 +1,6 @@
+import fsSync from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ZxcvbnFactory } from '@zxcvbn-ts/core';
 import * as zxcvbnCommon from '@zxcvbn-ts/language-common';
 import * as zxcvbnEn from '@zxcvbn-ts/language-en';
@@ -243,6 +246,41 @@ const ASSIGNED_SECRET_NAMES: Array<[string, string]> = [
   ['KUBECONFIG_TOKEN', 'Kubernetes Bearer Token']
 ];
 
+function loadExtraSecretRulesFromPack(): SecretSignatureRule[] {
+  const candidates = [
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/secrets-rules.json'),
+    path.resolve(process.cwd(), 'packages/core/data/secrets-rules.json')
+  ];
+  for (const p of candidates) {
+    try {
+      if (!fsSync.existsSync(p)) continue;
+      const parsed = JSON.parse(fsSync.readFileSync(p, 'utf8')) as {
+        rules?: Array<{ id: string; provider: string; pattern: string; minEntropy?: number }>;
+      };
+      if (!Array.isArray(parsed.rules)) continue;
+      const out: SecretSignatureRule[] = [];
+      for (const r of parsed.rules) {
+        if (!r?.id || !r?.pattern) continue;
+        try {
+          out.push({
+            id: r.id,
+            provider: r.provider,
+            pattern: new RegExp(r.pattern),
+            ...(r.minEntropy !== undefined ? { minEntropy: r.minEntropy } : {}),
+            description: `Detected ${r.provider} credential literal.`
+          });
+        } catch {
+          // Skip invalid pattern
+        }
+      }
+      return out;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return [];
+}
+
 export const SECRET_SIGNATURE_RULES: SecretSignatureRule[] = [
   ...PROVIDER_DEFS.map(([id, provider, regexSrc, minEntropy]) => ({
     id,
@@ -257,8 +295,87 @@ export const SECRET_SIGNATURE_RULES: SecretSignatureRule[] = [
     pattern: new RegExp(`(?:\\b${envName}\\b)\\s*[:=]\\s*['"\`](?!<|\\$\\{|process\\.env)([A-Za-z0-9_\\-./+=]{14,})['"\`]`, 'i'),
     minEntropy: 2.9,
     description: `Hardcoded ${label} (${envName}) literal in source.`
-  }))
+  })),
+  ...loadExtraSecretRulesFromPack()
 ];
+
+export interface SecretLivenessResult {
+  ruleId: string;
+  provider: string;
+  status: 'active_live' | 'revoked_or_invalid' | 'skipped_airgap' | 'unsupported_provider' | 'error';
+  httpStatus?: number;
+  detail: string;
+}
+
+/**
+ * Opt-in read-only live secret liveness check (TruffleHog-inspired, OFF by default).
+ * Strictly blocked under Air-Gap / `CODEPULSE_OFFLINE=1` mode and never mutates remote state.
+ */
+export async function verifyLiveSecretsReadOnly(
+  candidates: Array<{ ruleId: string; provider: string; token: string }>,
+  options: {
+    authorized?: boolean;
+    airGapMode?: boolean;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  } = {}
+): Promise<SecretLivenessResult[]> {
+  if (!options.authorized) {
+    return candidates.map((c) => ({
+      ruleId: c.ruleId,
+      provider: c.provider,
+      status: 'unsupported_provider',
+      detail: 'Live secret verification requires explicit opt-in (`--verify-live-secrets`).'
+    }));
+  }
+  const offline = Boolean(options.airGapMode || process.env.CODEPULSE_OFFLINE === '1');
+  if (offline) {
+    return candidates.map((c) => ({
+      ruleId: c.ruleId,
+      provider: c.provider,
+      status: 'skipped_airgap',
+      detail: 'Skipped live secret verification under Air-Gap / offline mode.'
+    }));
+  }
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 4000;
+  const results: SecretLivenessResult[] = [];
+
+  for (const c of candidates.slice(0, 20)) {
+    const prov = c.provider.toLowerCase();
+    try {
+      let url = '';
+      let headers: Record<string, string> = {};
+      if (prov.includes('github')) {
+        url = 'https://api.github.com/user';
+        headers = { Authorization: `Bearer ${c.token}`, 'User-Agent': 'CodePulse-Secret-Liveness' };
+      } else if (prov.includes('openai')) {
+        url = 'https://api.openai.com/v1/models';
+        headers = { Authorization: `Bearer ${c.token}` };
+      } else if (prov.includes('stripe')) {
+        url = 'https://api.stripe.com/v1/balance';
+        headers = { Authorization: `Bearer ${c.token}` };
+      } else if (prov.includes('slack')) {
+        url = 'https://slack.com/api/auth.test';
+        headers = { Authorization: `Bearer ${c.token}` };
+      } else {
+        results.push({ ruleId: c.ruleId, provider: c.provider, status: 'unsupported_provider', detail: 'No read-only introspection endpoint configured for this provider.' });
+        continue;
+      }
+      const res = await fetchFn(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+      if (res.status === 200) {
+        results.push({ ruleId: c.ruleId, provider: c.provider, status: 'active_live', httpStatus: res.status, detail: 'ACTIVE LIVE CREDENTIAL — rotate immediately!' });
+      } else if (res.status === 401 || res.status === 403) {
+        results.push({ ruleId: c.ruleId, provider: c.provider, status: 'revoked_or_invalid', httpStatus: res.status, detail: 'Token rejected (revoked or invalid).' });
+      } else {
+        results.push({ ruleId: c.ruleId, provider: c.provider, status: 'error', httpStatus: res.status, detail: `Unexpected HTTP ${res.status} response.` });
+      }
+    } catch (err) {
+      results.push({ ruleId: c.ruleId, provider: c.provider, status: 'error', detail: maskSecrets((err as Error).message) });
+    }
+  }
+  return results;
+}
 
 /**
  * Scan source content against 155+ pure-TypeScript provider signatures + Shannon entropy guard.

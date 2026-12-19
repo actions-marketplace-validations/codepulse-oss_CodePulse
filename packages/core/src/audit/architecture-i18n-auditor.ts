@@ -7,7 +7,7 @@ import {
   type AstNodeRecord,
   type ReviewFinding
 } from '../types/review.js';
-import { resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
+import { isLikelyMinifiedContent, resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
 
 export interface ModuleCouplingMetric {
   file: string;
@@ -141,7 +141,7 @@ export async function runArchitectureAndI18nAudit(options: {
   const findings: ReviewFinding[] = [];
 
   for (const file of allFiles) {
-    if (/(?:^|\/)(?:node_modules|dist|build|__tests__|tests?|e2e)\/|(?:\.test\.|\.spec\.|\.d\.ts$)/i.test(file)) continue;
+    if (/(?:^|\/)(?:node_modules|dist|build|_astro|_next|out|coverage|vendor|__tests__|tests?|e2e)\/|(?:\.test\.|\.spec\.|\.d\.ts$|\.min\.js$)/i.test(file)) continue;
     const ext = path.posix.extname(file).toLowerCase();
     if (!['.ts', '.tsx', '.js', '.jsx', '.py', '.go'].includes(ext)) continue;
 
@@ -150,6 +150,7 @@ export async function runArchitectureAndI18nAudit(options: {
     try {
       const abs = safeResolveInside(safeRoot, file);
       const raw = await fs.readFile(abs, 'utf8');
+      if (isLikelyMinifiedContent(raw, file)) continue;
       const allLines = raw.split(/\r?\n/);
       lineCount = allLines.length;
       for (const l of allLines) {
@@ -182,8 +183,8 @@ export async function runArchitectureAndI18nAudit(options: {
       splitPlans.push(plan);
       findings.push({
         id: `arch-split-${crypto.createHash('sha1').update(file).digest('hex').slice(0, 10)}`,
-        severity: lineCount >= 1200 || (ca >= 10 && ce >= 12) ? 'high' : 'medium',
-        tier: mapSeverityToTier(lineCount >= 1200 ? 'high' : 'medium'),
+        severity: 'medium',
+        tier: mapSeverityToTier('medium'),
         confidence: 0.91,
         category: 'architecture',
         title: `[CP-ARCH-SPLIT] God-module coupling hotspot in ${path.posix.basename(file)} (I=${instability})`,

@@ -12,7 +12,7 @@
       "category": "security",
       "extensions": [".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".java", ".php"],
       "pattern": "createHash\\s*\\(\\s*['\"](?:md5|sha1)['\"]|hashlib\\.(?:md5|sha1)\\s*\\(",
-      "excludePattern": "cache|etag|checksum|digest\\(['\"]hex['\"]\\)\\.slice",
+      "excludePattern": "cache|etag|checksum|fingerprint|embed|digest\\(['\"]hex['\"]\\)\\.slice",
       "message": "OWASP ASVS V6.2: Legacy MD5/SHA-1 hash algorithm used; unsafe for credentials or signatures.",
       "suggestion": "Use SHA-256/HMAC-SHA256 for integrity or Argon2id/scrypt/bcrypt for secrets."
     },

@@ -20,10 +20,10 @@ import {
   getAllMcpToolJsonSchemas
 } from '../schemas/tool-schemas.js';
 
-test('CP8 MCP: Draft-07 schemas for all 57 tools + .codepulse.schema.json + 5 new tools work end-to-end', async () => {
+test('CP8 MCP: Draft-07 schemas for all 63 tools + .codepulse.schema.json + new tools work end-to-end', async () => {
   const schemas = getAllMcpToolJsonSchemas();
   const names = Object.keys(schemas);
-  assert.equal(names.length, 57);
+  assert.equal(names.length, 63);
   assert.equal(names.length, CODEPULSE_MCP_TOOL_COUNT);
 
   for (const name of names) {

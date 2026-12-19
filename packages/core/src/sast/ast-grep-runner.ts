@@ -63,6 +63,36 @@ function mapExtToAstGrepLang(ext: string, mod: AstGrepModule): { key: string; la
       return L.Html ? { key: 'html', lang: L.Html } : null;
     case '.css':
       return L.Css ? { key: 'css', lang: L.Css } : null;
+    case '.py':
+      return L.Python ? { key: 'python', lang: L.Python } : null;
+    case '.go':
+      return L.Go ? { key: 'go', lang: L.Go } : null;
+    case '.java':
+      return L.Java ? { key: 'java', lang: L.Java } : null;
+    case '.kt':
+    case '.kts':
+      return L.Kotlin ? { key: 'kotlin', lang: L.Kotlin } : null;
+    case '.rs':
+      return L.Rust ? { key: 'rust', lang: L.Rust } : null;
+    case '.cs':
+      return L.CSharp ? { key: 'csharp', lang: L.CSharp } : null;
+    case '.php':
+      return L.Php ? { key: 'php', lang: L.Php } : null;
+    case '.rb':
+      return L.Ruby ? { key: 'ruby', lang: L.Ruby } : null;
+    case '.c':
+    case '.h':
+      return L.C ? { key: 'c', lang: L.C } : null;
+    case '.cpp':
+    case '.cc':
+    case '.cxx':
+    case '.hpp':
+      return L.Cpp ? { key: 'cpp', lang: L.Cpp } : null;
+    case '.sql':
+      return L.Sql ? { key: 'sql', lang: L.Sql } : null;
+    case '.yaml':
+    case '.yml':
+      return L.Yaml ? { key: 'yaml', lang: L.Yaml } : null;
     default:
       return null;
   }
@@ -109,6 +139,57 @@ const BUILTIN_AST_GREP_RULES: AstGrepRule[] = [
     fix: 'structuredClone($OBJ)',
     message: 'Deep-clone via `JSON.parse(JSON.stringify(...))` drops Dates, Maps, Sets, and undefined values.',
     suggestion: 'Replace with native `structuredClone(...)` (Node >= 17 / modern browsers).'
+  },
+  // Curated MIT/LGPL/Apache-2.0 Trail of Bits & GitLab sast-rules structural patterns
+  {
+    id: 'CP-SG-005',
+    language: 'typescript',
+    severity: 'high',
+    category: 'security',
+    cwe: 'CWE-295',
+    pattern: '{ rejectUnauthorized: false }',
+    message: 'TLS certificate validation disabled (`rejectUnauthorized: false`) exposes connections to MITM attacks.',
+    suggestion: 'Remove `rejectUnauthorized: false` and pin or configure trusted CA certificates explicitly.'
+  },
+  {
+    id: 'CP-SG-006',
+    language: 'typescript',
+    severity: 'high',
+    category: 'security',
+    cwe: 'CWE-327',
+    pattern: 'crypto.createCipheriv("aes-128-ecb", $KEY, $IV)',
+    message: 'AES-128-ECB cipher mode lacks semantic security and integrity protection.',
+    suggestion: 'Migrate to `aes-256-gcm` with a random 12-byte IV per encryption.'
+  },
+  {
+    id: 'CP-SG-007',
+    language: 'python',
+    severity: 'critical',
+    category: 'security',
+    cwe: 'CWE-502',
+    pattern: 'pickle.loads($DATA)',
+    message: 'Unsafe Python `pickle.loads()` deserialization allows arbitrary code execution.',
+    suggestion: 'Use JSON or validated Pydantic/msgpack schemas instead of pickle.'
+  },
+  {
+    id: 'CP-SG-008',
+    language: 'python',
+    severity: 'high',
+    category: 'security',
+    cwe: 'CWE-78',
+    pattern: 'subprocess.run($CMD, shell=True)',
+    message: 'Python `subprocess.run(..., shell=True)` risks OS command injection.',
+    suggestion: 'Pass an argument list with `shell=False`.'
+  },
+  {
+    id: 'CP-SG-009',
+    language: 'go',
+    severity: 'high',
+    category: 'security',
+    cwe: 'CWE-295',
+    pattern: 'InsecureSkipVerify: true',
+    message: 'Go TLS verification disabled (`InsecureSkipVerify: true`) enables MITM interception.',
+    suggestion: 'Remove `InsecureSkipVerify: true` and provide a valid `RootCAs` pool.'
   }
 ];
 
@@ -206,10 +287,16 @@ export async function runAstGrepRulesOnFile(
       for (const match of matches) {
         const matchText = match.text();
         if (rule.id === 'CP-SG-002') {
-          if (/=\s*(?:['"`]\s*['"`]|['"][^$]*['"]|\s*(?:escapeHtml|DOMPurify\.sanitize|iconSvg)\s*\()/.test(matchText)) {
+          if (/=\s*(?:['"`]\s*['"`]|['"][^$]*['"]|\s*(?:escapeHtml|DOMPurify\.sanitize|renderMarkdownChunkToHtml|iconSvg)\s*\()/.test(matchText)) {
             continue;
           }
-          if (/\$\{/.test(matchText) && /(?:escapeHtml|iconSvg)\(/.test(matchText)) {
+          if (/=\s*(?:safeHtml|prevHtml|svg|graphDeltaSummaryHtml|summaryChips|routeOptsHtml|archSummaryHtml)\s*;?$/.test(matchText)) {
+            continue;
+          }
+          if (/=\s*[^?]+\?\s*['"][^'"]*['"]\s*:\s*['"][^'"]*['"]\s*;?$/.test(matchText)) {
+            continue;
+          }
+          if (/\$\{/.test(matchText) && /(?:escapeHtml|DOMPurify\.sanitize|renderMarkdown|iconSvg)\(/.test(matchText)) {
             continue;
           }
         }

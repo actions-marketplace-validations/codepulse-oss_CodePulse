@@ -82,6 +82,10 @@ import {
   onSoundFxUiChanged,
   pollDeviceOnce,
   populateModelDropdown,
+  clearModelBrowserSearchUi,
+  refreshUniversalModelCatalogUi,
+  renderModelBrowserUi,
+  selectCatalogModelUi,
   previewSoundFxUi,
   pruneStorageUi,
   purgeScanHistoryUi,
@@ -1158,6 +1162,7 @@ async function loadModelCatalog(): Promise<void> {
   state.modelCatalog = res.models || {};
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel');
   populateModelDropdown('wizProvider', 'wizModel', 'wizCustomModel');
+  void refreshUniversalModelCatalogUi(null, false);
 }
 
 async function refreshAll(): Promise<void> {
@@ -1191,6 +1196,7 @@ function connectWs(): void {
   const ws = new WebSocket(`${proto}//${location.host}/ws${tokenParam}`);
   activeWsSocket = ws;
   ws.onmessage = (ev) => {
+    let isLifecycleEvent = false;
     try {
       const parsed = JSON.parse(ev.data) as {
         type: string;
@@ -1202,6 +1208,11 @@ function connectWs(): void {
         concurrency?: number;
         pendingPrs?: Array<Record<string, unknown>>;
       };
+      isLifecycleEvent =
+        parsed.type === 'job_created' ||
+        parsed.type === 'job_completed' ||
+        parsed.type === 'job_failed' ||
+        parsed.type === 'job_cancelled';
       if (parsed.type === 'pr_updates_detected') {
         renderPendingPrBanner(parsed.pendingPrs || []);
         const count = Array.isArray(parsed.pendingPrs) ? parsed.pendingPrs.length : 0;
@@ -1267,7 +1278,9 @@ function connectWs(): void {
     if (state.wsRefreshTimer) clearTimeout(state.wsRefreshTimer);
     state.wsRefreshTimer = setTimeout(() => {
       void refreshJobs();
-      void refreshHealth();
+      if (isLifecycleEvent) {
+        void refreshHealth();
+      }
     }, 300);
   };
   ws.onclose = () => {
@@ -1282,6 +1295,10 @@ win.setTheme = setTheme;
 win.setLanguage = setLanguage;
 win.openExternalDoc = openExternalDoc;
 win.populateModelDropdown = populateModelDropdown;
+win.renderModelBrowserUi = renderModelBrowserUi;
+win.clearModelBrowserSearchUi = clearModelBrowserSearchUi;
+win.selectCatalogModelUi = selectCatalogModelUi;
+win.refreshUniversalModelCatalogUi = refreshUniversalModelCatalogUi;
 win.toggleCustomModel = toggleCustomModel;
 win.loadLegalDoc = loadLegalDoc;
 win.openLegalReaderModal = openLegalReaderModal;

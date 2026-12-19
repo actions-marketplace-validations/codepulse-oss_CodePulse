@@ -677,6 +677,64 @@ export const MCP_TOOL_LIST = [
       limit: z.number().int().min(1).max(500).default(100),
       writeZip: z.boolean().default(true)
     }
+  },
+  // --- security harness (Layer 1-4) ---
+  {
+    name: 'codepulse_attack_surface',
+    category: 'audit',
+    description: 'Extract the white-box HTTP/REST/GraphQL/WS/RPC/Webhook/Cron Attack Surface Map with Auth, BOLA ownership, Rate Limit, and sensitive sink matrix.',
+    shape: {
+      repoPath: z.string().optional(),
+      files: z.array(z.string()).optional()
+    }
+  },
+  {
+    name: 'codepulse_trace_taint',
+    category: 'audit',
+    description: 'Trace cross-file multi-hop tainted data flows from HTTP sources into SQL/shell/eval/SSRF/FS sinks plus GDPR/PDPL RoPA PII edges.',
+    shape: {
+      repoPath: z.string().optional(),
+      files: z.array(z.string()).optional()
+    }
+  },
+  {
+    name: 'codepulse_audit_mcp_configs',
+    category: 'audit',
+    description: 'Scan mcp.json, .cursor/mcp.json, claude_desktop_config.json, SKILL.md, AGENTS.md, and tool JSON schemas for poisoning, zero-width smuggling, shadowing, and excessive agency.',
+    shape: {
+      repoPath: z.string().optional(),
+      files: z.array(z.string()).optional()
+    }
+  },
+  {
+    name: 'codepulse_run_active_proof',
+    category: 'audit',
+    description: 'Run scope-locked, fail-closed non-destructive canary proofs (BOLA/IDOR, bounded TOCTOU burst, reflected XSS canary, open redirect, JWT alg:none).',
+    shape: {
+      targetUrl: z.string().url(),
+      authorized: z.boolean().default(false),
+      allowedHosts: z.array(z.string()).optional(),
+      canaryQueryParam: z.string().optional(),
+      jwtProtectedPath: z.string().optional(),
+      racePath: z.string().optional(),
+      userAToken: z.string().optional(),
+      userBResourcePath: z.string().optional()
+    }
+  },
+  {
+    name: 'codepulse_llm_redteam_probe',
+    category: 'audit',
+    description: 'Run benign synthetic canary red-team probes against a local or explicitly authorized AI endpoint (indirect prompt injection, system prompt extraction, JSON jailbreak, excessive agency, PII echo).',
+    shape: {
+      targetUrl: z.string().url().optional(),
+      authorized: z.boolean().default(false)
+    }
+  },
+  {
+    name: 'codepulse_engines_status',
+    category: 'diagnostics',
+    description: 'Inspect optional external security engine bridges (opengrep, semgrep, gitleaks, trufflehog, trivy, osv-scanner, checkov, nuclei, katana, joern) and CVE-2026-33634 safety status.',
+    shape: {}
   }
 ] as const satisfies readonly McpToolSpec[];
 

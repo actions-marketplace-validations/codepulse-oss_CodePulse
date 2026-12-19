@@ -21,19 +21,35 @@ function isTestLikeFile(file: string): boolean {
   return /(?:^|\/)(?:__tests__|tests?|spec|fixtures|mocks?|benchmarks?)\/|(?:\.test\.|\.spec\.|\.d\.ts$)/i.test(file);
 }
 
-async function readPackageDeps(repoPath: string): Promise<Set<string>> {
+async function readPackageDeps(repoPath: string, files: string[] = []): Promise<Set<string>> {
   const deps = new Set<string>();
-  try {
-    const pkgPath = safeResolveInside(repoPath, 'package.json');
-    const raw = JSON.parse(await fs.readFile(pkgPath, 'utf8')) as Record<string, Record<string, string>>;
-    for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
-      const rec = raw[field];
-      if (rec && typeof rec === 'object') {
-        for (const key of Object.keys(rec)) deps.add(key);
-      }
+  const manifests = new Set<string>(['package.json']);
+  for (const f of files) {
+    const posix = toPosixPath(f);
+    if (/(?:^|\/)package\.json$/.test(posix) && !/(?:^|\/)node_modules\//.test(posix)) {
+      manifests.add(posix);
     }
-  } catch {
-    // Optional root package.json
+  }
+  for (const rel of manifests) {
+    try {
+      const pkgPath = safeResolveInside(repoPath, rel);
+      const raw = JSON.parse(await fs.readFile(pkgPath, 'utf8')) as {
+        name?: string;
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        peerDependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+      };
+      if (raw.name) deps.add(raw.name);
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+        const rec = raw[field];
+        if (rec && typeof rec === 'object') {
+          for (const key of Object.keys(rec)) deps.add(key);
+        }
+      }
+    } catch {
+      // Optional package.json
+    }
   }
   return deps;
 }
@@ -92,7 +108,7 @@ function normalizeBodyForCloneHash(lines: string[]): string {
 export async function detectAiSlopAndHallucinations(options: SlopDetectionOptions): Promise<NormalizedDiagnostic[]> {
   const { repoPath, files, astNodes = [] } = options;
   const diagnostics: NormalizedDiagnostic[] = [];
-  const deps = await readPackageDeps(repoPath);
+  const deps = await readPackageDeps(repoPath, files);
   const hasRootPkg = deps.size > 0;
 
   const symbolsByFile = new Map<string, Set<string>>();

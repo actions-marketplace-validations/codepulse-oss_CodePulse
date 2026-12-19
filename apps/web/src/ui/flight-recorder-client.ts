@@ -13,7 +13,20 @@ export interface ClientFlightEntry {
   detail?: Record<string, unknown>;
 }
 
+export interface ClientFlightAnomaly {
+  id: string;
+  ts: string;
+  severity: 'warn' | 'error';
+  category: string;
+  component: string;
+  title: string;
+  diagnosis: string;
+  eventRef?: string;
+  count: number;
+}
+
 const pendingEvents: Array<{
+  ts: string;
   level: 'debug' | 'info' | 'warn' | 'error';
   source: 'ui';
   event: string;
@@ -25,16 +38,33 @@ let hooksInstalled = false;
 
 let sseSource: EventSource | null = null;
 let liveEntries: ClientFlightEntry[] = [];
+let liveAnomalies: ClientFlightAnomaly[] = [];
 let activeSourceFilter = 'all';
 let autoScrollPaused = false;
 let viewerBound = false;
 
-function scheduleFlush(): void {
-  if (flushTimer || pendingEvents.length === 0) return;
+function isSecretInputEl(el: HTMLElement): boolean {
+  const idOrName = `${el.id || ''} ${el.getAttribute('name') || ''} ${el.getAttribute('data-setting') || ''}`;
+  return (
+    el.getAttribute('type') === 'password' ||
+    /(?:key|token|secret|password|auth|webhook|credential|header)/i.test(idOrName)
+  );
+}
+
+function scheduleFlush(delayMs = 900): void {
+  if (flushTimer) {
+    if (delayMs <= 120) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    } else {
+      return;
+    }
+  }
+  if (pendingEvents.length === 0) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
     flushPendingEventsNow(false);
-  }, 900);
+  }, delayMs);
 }
 
 function flushPendingEventsNow(useBeacon: boolean): void {
@@ -64,16 +94,19 @@ export function enqueueClientFlightEvent(
   detail?: Record<string, unknown>
 ): void {
   pendingEvents.push({
+    ts: new Date().toISOString(),
     level,
     source: 'ui',
     event: String(event || 'ui_action').slice(0, 96),
     message: String(message || event).slice(0, 500),
     ...(detail ? { detail } : {})
   });
-  if (pendingEvents.length >= 12) {
+  if (pendingEvents.length >= 12 || level === 'error') {
     flushPendingEventsNow(false);
+  } else if (level === 'warn' || /scan|start|cancel|reset|save/i.test(event)) {
+    scheduleFlush(100);
   } else {
-    scheduleFlush();
+    scheduleFlush(900);
   }
 }
 
@@ -93,6 +126,25 @@ export function installFrontendFlightHooks(): void {
     enqueueClientFlightEvent('console.warn', args.map((a) => (a instanceof Error ? a.message : String(a))).join(' '), 'warn');
   };
 
+  window.addEventListener('error', (ev) => {
+    enqueueClientFlightEvent('window.onerror', ev.message || 'Uncaught window error', 'error', {
+      filename: ev.filename ? String(ev.filename).slice(-80) : undefined,
+      lineno: ev.lineno
+    });
+  });
+
+  window.addEventListener('unhandledrejection', (ev) => {
+    const msg = ev.reason instanceof Error ? ev.reason.message : String(ev.reason ?? 'Unhandled rejection');
+    enqueueClientFlightEvent('unhandledrejection', msg, 'error');
+  });
+
+  window.addEventListener('cp:flight-event', (ev) => {
+    const d = (ev as CustomEvent<{ level?: 'debug' | 'info' | 'warn' | 'error'; event?: string; message?: string }>).detail;
+    if (d?.event && d?.message) {
+      enqueueClientFlightEvent(d.event, d.message, d.level || 'warn');
+    }
+  });
+
   document.addEventListener(
     'click',
     (ev) => {
@@ -107,12 +159,62 @@ export function installFrontendFlightHooks(): void {
     { capture: true, passive: true }
   );
 
+  document.addEventListener(
+    'change',
+    (ev) => {
+      const target = ev.target as HTMLInputElement | HTMLSelectElement | null;
+      if (!target || !(target instanceof HTMLElement)) return;
+      const id = target.id ? `#${target.id}` : target.tagName.toLowerCase();
+      if (isSecretInputEl(target)) {
+        enqueueClientFlightEvent('ui_change', `${id} = [REDACTED_SECRET]`, 'info');
+        return;
+      }
+      const val =
+        target instanceof HTMLInputElement && target.type === 'checkbox'
+          ? String(target.checked)
+          : String((target as HTMLInputElement | HTMLSelectElement).value || '').slice(0, 48);
+      enqueueClientFlightEvent('ui_change', `${id} = ${val}`, 'info');
+    },
+    { capture: true, passive: true }
+  );
+
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushPendingEventsNow(true);
   });
   window.addEventListener('beforeunload', () => {
     flushPendingEventsNow(true);
   });
+}
+
+function renderFlightHealthBanner(): void {
+  const banner = document.getElementById('flightHealthBanner');
+  const textEl = document.getElementById('flightHealthText');
+  const copyBtn = document.getElementById('flightCopyIssueBtn');
+  if (!banner || !textEl) return;
+  if (liveAnomalies.length === 0) {
+    textEl.className = 'pill pill-ok';
+    textEl.textContent = 'Healthy · 0 Internal Issues';
+    copyBtn?.classList.add('hidden');
+    return;
+  }
+  const latest = liveAnomalies[liveAnomalies.length - 1]!;
+  const hasErr = liveAnomalies.some((a) => a.severity === 'error');
+  textEl.className = hasErr ? 'pill pill-err' : 'pill pill-warn';
+  textEl.textContent = `${liveAnomalies.length} Issue(s) Detected · [${latest.component}] ${latest.title}`;
+  copyBtn?.classList.remove('hidden');
+}
+
+export function buildIssueReportText(): string {
+  const tail = liveEntries.slice(-30).map((e) => `[${e.ts}] [${e.source}/${e.level.toUpperCase()}] ${e.event}: ${e.message}`);
+  return [
+    '# CodePulse Diagnostic Issue Report',
+    `Generated: ${new Date().toISOString()}`,
+    `Anomalies (${liveAnomalies.length}):`,
+    ...liveAnomalies.map((a) => `- [${a.severity.toUpperCase()}] [${a.component}] ${a.title} (x${a.count}): ${a.diagnosis}`),
+    '',
+    'Recent Redacted Activity Log:',
+    ...tail
+  ].join('\n');
 }
 
 function getFilteredEntries(): ClientFlightEntry[] {
@@ -164,11 +266,30 @@ export function startFlightRecorderStream(): void {
     sseSource = new EventSource('/api/telemetry/flight-recorder/stream');
     sseSource.addEventListener('init', (ev) => {
       try {
-        const data = JSON.parse((ev as MessageEvent<string>).data) as { entries?: ClientFlightEntry[]; logDir?: string };
+        const data = JSON.parse((ev as MessageEvent<string>).data) as {
+          entries?: ClientFlightEntry[];
+          anomalies?: ClientFlightAnomaly[];
+          logDir?: string;
+        };
         liveEntries = Array.isArray(data.entries) ? data.entries : [];
+        liveAnomalies = Array.isArray(data.anomalies) ? data.anomalies : [];
         const pathEl = document.getElementById('flightLogDirPath');
         if (pathEl && data.logDir) pathEl.textContent = data.logDir;
+        renderFlightHealthBanner();
         renderFlightEntries();
+      } catch {
+        // ignore parse error
+      }
+    });
+    sseSource.addEventListener('anomaly', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent<string>).data) as { anomaly?: ClientFlightAnomaly };
+        if (data.anomaly) {
+          const idx = liveAnomalies.findIndex((a) => a.id === data.anomaly!.id);
+          if (idx >= 0) liveAnomalies[idx] = data.anomaly;
+          else liveAnomalies.push(data.anomaly);
+          renderFlightHealthBanner();
+        }
       } catch {
         // ignore parse error
       }
@@ -197,19 +318,28 @@ export function stopFlightRecorderStream(): void {
 }
 
 export async function refreshFlightRecorderOnce(): Promise<void> {
-  const res = await api<{ entries?: ClientFlightEntry[]; logDir?: string }>('/api/telemetry/flight-recorder').catch(() => ({
+  const res = await api<{ entries?: ClientFlightEntry[]; anomalies?: ClientFlightAnomaly[]; logDir?: string }>('/api/telemetry/flight-recorder').catch(() => ({
     entries: [] as ClientFlightEntry[],
+    anomalies: [] as ClientFlightAnomaly[],
     logDir: undefined as string | undefined
   }));
   liveEntries = Array.isArray(res.entries) ? res.entries : [];
+  liveAnomalies = Array.isArray(res.anomalies) ? res.anomalies : [];
   const pathEl = document.getElementById('flightLogDirPath');
   if (pathEl && res.logDir) pathEl.textContent = res.logDir;
+  renderFlightHealthBanner();
   renderFlightEntries();
 }
 
 export function bindFlightRecorderViewerUi(): void {
   if (viewerBound) return;
   viewerBound = true;
+  document.getElementById('flightCopyIssueBtn')?.addEventListener('click', () => {
+    void navigator.clipboard?.writeText(buildIssueReportText()).then(
+      () => showToast('ok', 'Copied diagnostic issue report.'),
+      () => showToast('err', 'Clipboard unavailable.')
+    );
+  });
   const details = document.getElementById('diagnosticsFlightRecorderPanel') as HTMLDetailsElement | null;
   details?.addEventListener('toggle', () => {
     if (details.open) startFlightRecorderStream();

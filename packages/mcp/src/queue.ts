@@ -10,6 +10,7 @@ import {
   CodePulseReviewEngine,
   GitAdapter,
   TelemetryManager,
+  getFlightRecorder,
   saveMarkdownReport,
   scanMainBranch,
   writeLocalCrashLog,
@@ -609,6 +610,22 @@ export class JobQueueManager {
 
           worker.on('message', (raw: ScanWorkerOutboundMessage) => {
             if (!raw || typeof raw !== 'object') return;
+            if (raw.type === 'flight') {
+              const e = raw.entry;
+              if (e && e.event && e.source) {
+                getFlightRecorder().record({
+                  ts: e.ts,
+                  level: e.level,
+                  source: e.source,
+                  event: e.event,
+                  message: e.message,
+                  detail: e.detail,
+                  durationMs: e.durationMs,
+                  statusCode: e.statusCode
+                });
+              }
+              return;
+            }
             if (raw.type === 'progress') {
               if (controller.signal.aborted || this.cancelledJobs.has(jobId)) return;
               const j = this.db.updateJobProgress(jobId, {

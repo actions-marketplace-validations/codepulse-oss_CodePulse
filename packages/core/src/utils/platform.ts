@@ -366,9 +366,13 @@ export const IGNORED_WALK_DIRS = new Set([
   'dist',
   '.codepulse',
   '.next',
+  '_next',
   '.nuxt',
   '.svelte-kit',
+  '_astro',
+  '.astro',
   '.output',
+  '.vercel',
   '.venv',
   'venv',
   '__pycache__',
@@ -410,6 +414,88 @@ const IGNORED_LOCKFILE_BASENAMES = new Set([
 export const MAX_SCAN_TEXT_FILE_BYTES = 5_000_000;
 export const MAX_SCAN_MINIFIED_LINE_CHARS = 2_000;
 
+const HASHED_CHUNK_FILE_RE =
+  /(?:^|\/)(?:(?:ScrollTrigger|SplitText|ClientRouter|gsap|lenis|three|echarts|swiper)\.[A-Za-z0-9_-]{6,20}\.(?:js|mjs|cjs|css)|chunk-[A-Za-z0-9_-]{6,20}\.(?:js|mjs|cjs|css)|[^/]+\.[A-Za-z0-9_-]{8,16}\.(?:js|mjs|cjs|css))$/i;
+
+function isContentHashedBuildChunk(fileOrRel: string): boolean {
+  const posix = fileOrRel.replace(/\\/g, '/');
+  if (!HASHED_CHUNK_FILE_RE.test(posix)) return false;
+  const base = path.posix.basename(posix);
+  // Protect known human-authored multi-dot files (tests, declarations, versioned scripts, config files)
+  if (/\.(?:test|spec|stories|config|setup|d|route|controller|service|model|schema|types|utils|helper)\.(?:js|mjs|cjs|css)$/i.test(base)) {
+    return false;
+  }
+  if (/^(?:ScrollTrigger|SplitText|ClientRouter|gsap|lenis)\.[A-Za-z0-9_-]{4,20}\.(?:js|mjs|cjs)$/i.test(base)) {
+    return true;
+  }
+  if (/^chunk-[A-Za-z0-9_-]{6,20}\.(?:js|mjs|cjs|css)$/i.test(base)) {
+    return true;
+  }
+  const m = /\.([A-Za-z0-9_-]{8,16})\.(?:js|mjs|cjs|css)$/.exec(base);
+  if (!m?.[1]) return false;
+  const seg = m[1];
+  // Real bundler hashes are either 8+ hex chars OR mix uppercase/lowercase/digits (e.g., CQpRpYNk, D4x9Kf_2)
+  const isHexHash = /^[0-9a-f]{8,16}$/i.test(seg) && /[0-9]/.test(seg) && /[a-f]/i.test(seg);
+  const isMixedBundleHash = /[a-z]/.test(seg) && /[A-Z]/.test(seg) && (/[0-9_-]/.test(seg) || seg.length >= 8);
+  const isDigitAlphaHash = /[0-9]/.test(seg) && /[A-Za-z]/.test(seg) && seg.length >= 8;
+  // Exclude ordinary English words or kebab-case module names like "analytics.middleware.js"
+  if (/^[a-z]+$/.test(seg)) return false;
+  return isHexHash || isMixedBundleHash || isDigitAlphaHash;
+}
+
+const BUNDLED_BANNER_RE =
+  /^(?:\/\*!?\s*(?:GSAP|GreenSock|ScrollTrigger|SplitText|Astro|Vite|Rollup|Webpack|For license information|@license|esbuild|Tailwind CSS|tailwindcss)|\s*var\s+__defProp\s*=\s*Object\.defineProperty|\s*\(function\s*\(\s*[a-z]\s*,\s*[a-z]\s*\)\s*\{["']use strict["'])/i;
+
+/**
+ * Heuristic detector for minified or compiled third-party JS/CSS bundles so they are
+ * never falsely audited as first-party source code.
+ */
+export function isLikelyMinifiedContent(content: string, fileOrRel?: string): boolean {
+  if (!content) return false;
+  if (fileOrRel) {
+    const lower = fileOrRel.replace(/\\/g, '/').toLowerCase();
+    const ext = path.posix.extname(lower);
+    if (ext && !['.js', '.mjs', '.cjs', '.css', '.scss', '.ts', '.tsx'].includes(ext)) {
+      return false;
+    }
+    if (/(?:^|\/)(?:_astro|_next|dist|build|\.next|\.nuxt|\.svelte-kit|out|vendor)\//i.test(lower)) {
+      return true;
+    }
+    if (/\.(?:min\.js|min\.css|min\.mjs|bundle\.js|chunk\.js)$/i.test(lower)) {
+      return true;
+    }
+    if (isContentHashedBuildChunk(lower)) {
+      return true;
+    }
+  }
+
+  const len = content.length;
+  if (len < 300) return false;
+  const head = content.slice(0, 800);
+  if (BUNDLED_BANNER_RE.test(head)) return true;
+  if (head.includes('__webpack_require__') || head.includes('__vitePreload')) return true;
+
+  if (len < 600) return false;
+  const lines = content.split(/\r?\n/);
+  const lineCount = Math.max(1, lines.length);
+  const avgLineLen = len / lineCount;
+  if (avgLineLen > 300) return true;
+
+  let maxLineLen = 0;
+  for (let i = 0; i < Math.min(lines.length, 40); i++) {
+    const lLen = lines[i]!.length;
+    if (lLen > maxLineLen) maxLineLen = lLen;
+  }
+  if (maxLineLen >= 1200 && lines.length <= 12) return true;
+
+  if (len >= 1000) {
+    const newlineRatio = (lineCount - 1) / len;
+    if (newlineRatio < 0.004) return true;
+  }
+
+  return false;
+}
+
 /**
  * Check whether a file path is a minified asset, sourcemap, lockfile, or non-text binary
  * that should be skipped to prevent event-loop stalls and V8 heap bloat.
@@ -418,7 +504,8 @@ export function isIgnoredAssetFile(fileOrRel: string): boolean {
   const lower = fileOrRel.replace(/\\/g, '/').toLowerCase();
   const base = path.posix.basename(lower);
   if (IGNORED_LOCKFILE_BASENAMES.has(base)) return true;
-  if (/\.(?:min\.js|min\.css|bundle\.js|chunk\.js|sql\.bak)$/i.test(base)) return true;
+  if (/\.(?:min\.js|min\.css|min\.mjs|bundle\.js|chunk\.js|sql\.bak)$/i.test(base)) return true;
+  if (isContentHashedBuildChunk(fileOrRel)) return true;
   const ext = path.posix.extname(base);
   if (ext && IGNORED_BINARY_OR_ASSET_EXTS.has(ext)) return true;
   return false;

@@ -126,6 +126,7 @@ export async function removePreEditAgentHooks(options: {
       } else if (parsed.hooks && typeof parsed.hooks === 'object') {
         const hooks = parsed.hooks as Record<string, unknown[]>;
         for (const key of Object.keys(hooks)) {
+          if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
           if (Array.isArray(hooks[key])) {
             hooks[key] = hooks[key]!.filter((item) => !JSON.stringify(item).includes('codepulse'));
           }

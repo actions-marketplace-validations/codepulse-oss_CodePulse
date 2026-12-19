@@ -102,9 +102,22 @@ async function replaySqlMigrationsInPglite(
     `);
 
     const rlsTables: Array<{ schema: string; table: string; file: string; line: number }> = [];
+    const sqliteDirs = new Set<string>();
+    for (const { rel, content } of sqlFiles) {
+      if (/\b(?:AUTOINCREMENT|WITHOUT\s+ROWID|sqlite_master)\b|^\s*PRAGMA\s+/im.test(content)) {
+        const lastSlash = rel.lastIndexOf('/');
+        const dir = lastSlash >= 0 ? rel.slice(0, lastSlash) : '';
+        sqliteDirs.add(dir);
+      }
+    }
 
     for (const { rel, content } of sqlFiles) {
       if (/(?:^|\/|\\)(?:seed|fixture)|(?:down|rollback)\b/i.test(rel)) continue;
+      // Skip non-PostgreSQL SQLite/Cloudflare D1 schemas and their sibling incremental migrations
+      const isSqliteDialect =
+        /\b(?:AUTOINCREMENT|WITHOUT\s+ROWID|sqlite_master)\b|^\s*PRAGMA\s+/im.test(content) ||
+        Array.from(sqliteDirs).some((d) => d && (rel.startsWith(`${d}/`) || rel.startsWith(`${d}/migrations/`)));
+      if (isSqliteDialect) continue;
       // Strip Postgres-extension / psql-meta commands unsupported by single-node wasm safely
       const cleanedSql = content
         .replace(/CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+(?!pgcrypto|uuid-ossp)[A-Za-z0-9_"-]+\s*(?:CASCADE|WITH\s+SCHEMA\s+[A-Za-z0-9_]+)?\s*;/gi, '-- skipped extension')

@@ -1,4 +1,4 @@
-name: Refresh VirusTotal Badge
+﻿name: Refresh VirusTotal Badge
 
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ jobs:
       TARGET_TAG: ${{ github.event.inputs.tag || 'v3.4.1' }}
       TARGET_SHA: ${{ github.event.inputs.sha || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           persist-credentials: true

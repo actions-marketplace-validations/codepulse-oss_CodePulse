@@ -1,6 +1,6 @@
 import { api, showToast, withButtonLoading } from '../api';
 import { escapeHtml } from '../types';
-import { bindFlightRecorderViewerUi, refreshFlightRecorderOnce } from '../flight-recorder-client';
+import { bindFlightRecorderViewerUi, refreshFlightRecorderOnce, startFlightRecorderStream } from '../flight-recorder-client';
 
 export function bindAdvancedDiagnosticsUi(): void {
   bindFlightRecorderViewerUi();
@@ -67,6 +67,7 @@ export function openAdvancedDiagnosticsDrawer(): void {
   const details = document.getElementById('diagnosticsFlightRecorderPanel') as HTMLDetailsElement | null;
   if (details) {
     details.open = true;
+    startFlightRecorderStream();
     void refreshFlightRecorderOnce();
     details.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }

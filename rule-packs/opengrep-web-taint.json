@@ -47,7 +47,7 @@
       "severity": "high",
       "category": "security",
       "extensions": [".py", ".java", ".js", ".ts", ".php"],
-      "pattern": "(?:xml\\.etree\\.ElementTree|lxml\\.etree\\.XMLParser|DocumentBuilderFactory|DOMParser|libxmljs\\.parseXml)",
+      "pattern": "(?:xml\\.etree\\.ElementTree|lxml\\.etree\\.XMLParser|DocumentBuilderFactory|libxmljs\\.parseXml)",
       "excludePattern": "defusedxml|disallow-doctype-decl|FEATURE_SECURE_PROCESSING|noent:\\s*false",
       "message": "XML parser configuration may permit External Entity (XXE) expansion or Billion Laughs DoS.",
       "suggestion": "Disable external entities and DTDs explicitly, or use defusedxml / JSON."

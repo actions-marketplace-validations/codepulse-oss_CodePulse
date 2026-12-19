@@ -88,6 +88,26 @@ export const PatchCoverageSummarySchema = z.object({
 });
 export type PatchCoverageSummary = z.infer<typeof PatchCoverageSummarySchema>;
 
+export const VerificationStatusSchema = z.enum([
+  'ai_verified',
+  'static_verified',
+  'unverified',
+  'contested',
+  'refuted'
+]);
+export type VerificationStatus = z.infer<typeof VerificationStatusSchema>;
+
+export const ExecutiveHealthScoreSchema = z.object({
+  overall: z.number().min(0).max(100),
+  security: z.number().min(0).max(100),
+  privacy: z.number().min(0).max(100),
+  reliability: z.number().min(0).max(100),
+  performance: z.number().min(0).max(100),
+  seoGeo: z.number().min(0).max(100),
+  architecture: z.number().min(0).max(100)
+});
+export type ExecutiveHealthScore = z.infer<typeof ExecutiveHealthScoreSchema>;
+
 export const ReviewFindingSchema = z.object({
   id: z.string().min(1),
   severity: FindingSeveritySchema,
@@ -135,7 +155,8 @@ export const ReviewFindingSchema = z.object({
       rationale: z.string()
     }))
   }).optional(),
-  status: FindingStatusSchema.default('open')
+  status: FindingStatusSchema.default('open'),
+  verificationStatus: VerificationStatusSchema.optional()
 });
 export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
 
@@ -143,6 +164,8 @@ export const MergeGateSchema = z.object({
   passed: z.boolean(),
   blockers_count: z.number().int().min(0),
   high_count: z.number().int().min(0),
+  unverified_high_count: z.number().int().min(0).optional(),
+  degraded: z.boolean().optional(),
   reason: z.string()
 });
 
@@ -184,8 +207,17 @@ export type PipelineDiagnosticTraceEntry = z.infer<typeof PipelineDiagnosticTrac
 
 export const PipelineMetricsSchema = z.object({
   stagesCompleted: z.number().int().min(1).max(7),
+  stagesTotal: z.number().int().min(1).max(7).optional(),
+  scanStatus: z.enum(['complete', 'partial', 'degraded']).optional(),
   filesAuditedByAi: z.number().int().min(0),
   totalEligibleFiles: z.number().int().min(0),
+  filesSkippedBuildVendor: z.number().int().min(0).optional(),
+  deduplicatedCount: z.number().int().min(0).optional(),
+  aiVerifiedCount: z.number().int().min(0).optional(),
+  staticVerifiedCount: z.number().int().min(0).optional(),
+  unverifiedCount: z.number().int().min(0).optional(),
+  frameworkDetected: z.string().optional(),
+  executiveHealthScore: ExecutiveHealthScoreSchema.optional(),
   actualTokensUsed: z.number().int().min(0),
   agent2VerifiedCount: z.number().int().min(0),
   agent2RefutedCount: z.number().int().min(0),

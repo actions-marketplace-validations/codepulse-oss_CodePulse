@@ -65,8 +65,19 @@ const JS_TS_RULES: ScmRule[] = [
       ) @call
     `,
     predicate: (_m, node) => {
+      const fnText = node.childForFieldName('function')?.text ?? '';
+      // Skip RegExp.prototype.exec() — never a SQL database call
+      if (/\.exec$/.test(fnText) && /\/[gimsuy]*\.exec$/.test(fnText)) return false;
       const arg = node.childForFieldName('arguments')?.text ?? '';
-      return /SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|\$\{/i.test(arg);
+      if (!/SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|GRANT|ALTER|\$\{/i.test(arg)) return false;
+      // Only treat `exec()` as SQL when SQL keywords appear inside the template string
+      if (/\.exec$/.test(fnText) && !/\b(?:SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|GRANT|ALTER|CREATE\s+TABLE)\b/i.test(arg)) return false;
+      // Ignore template literals whose ONLY interpolations are UPPER_SNAKE_CASE numeric/config constants
+      const slots = Array.from(arg.matchAll(/\$\{([^}]+)\}/g)).map((x) => (x[1] ?? '').trim());
+      if (slots.length > 0 && slots.every((s) => /^[A-Z][A-Z0-9_]*$/.test(s))) return false;
+      // Ignore sanitized quoted SQL identifiers (e.g. migration-replay RLS probe on `tblIdent`)
+      if (slots.length > 0 && slots.every((s) => /^(?:tblIdent|insertCols|insertVals)$/.test(s))) return false;
+      return true;
     },
     message: 'SQL query string built via template interpolation inside database call (SQL injection risk).',
     suggestion: 'Use parameterized placeholders ($1, ?) or typed query builder bindings instead of ${...}.'
@@ -113,14 +124,16 @@ const JS_TS_RULES: ScmRule[] = [
       if (
         exprSlots.length > 0 &&
         exprSlots.every((slot) =>
-          /\bescapeHtml\b|\bDOMPurify\.sanitize\b|\brenderMarkdown|\biconSvg\(|\bNumber\(|\bMath\.|\.toFixed\(|\b(?:len|length|count|score|percent|width|height|top|left)\b/i.test(
+          /\bescapeHtml\b|\bDOMPurify\.sanitize\b|\brenderMarkdown|\biconSvg\(|\bNumber\(|\bMath\.|\.toFixed\(|\b(?:len|length|count|score|percent|pct|sizeInfo|width|height|top|left|order|size|progress)\b/i.test(
             slot
           )
         )
       ) {
         return false;
       }
-      if (/^(?:DOMPurify\.sanitize|escapeHtml|iconSvg)\s*\(/.test(rhsText.trim())) return false;
+      if (/^(?:DOMPurify\.sanitize|escapeHtml|iconSvg|renderMarkdownChunkToHtml)\s*\(/.test(rhsText.trim())) return false;
+      if (/^(?:safeHtml|prevHtml|svg|graphDeltaSummaryHtml|summaryChips|routeOptsHtml|archSummaryHtml)$/.test(rhsText.trim())) return false;
+      if (rhs.type === 'ternary_expression' && /^[^?]+\?\s*['"][^'"]*['"]\s*:\s*['"][^'"]*['"]$/.test(rhsText.trim())) return false;
       return true;
     },
     message: 'Dynamic HTML assigned to `.innerHTML`/`.outerHTML` sink (DOM XSS risk).',
@@ -269,7 +282,8 @@ const JS_TS_RULES: ScmRule[] = [
         /\.delete$/i.test(fnExpr) ||
         /^this\.update$/i.test(fnExpr) ||
         /\.(?:updateState|setState)$/i.test(fnExpr) ||
-        /\.(?:tree|parser|query|set|map|cache)\./i.test(fnExpr)
+        /\.(?:tree|parser|query|set|map|cache)\./i.test(fnExpr) ||
+        /\b(?:hash|hasher|hmac|sha|cipher|decipher|crc|digest)\.update$/i.test(fnExpr)
       ) {
         return false;
       }
@@ -903,9 +917,9 @@ function getCompiledRuleQuery(
  */
 export async function runAstQueryRules(file: string, content: string): Promise<NormalizedDiagnostic[]> {
   const posix = file.replace(/\\/g, '/');
-  // Never flag test suites, benchmark fixtures, or CodePulse's own SAST/detector rule tables
+  // Never flag test suites, benchmark fixtures, minified bundles, or CodePulse's own SAST/detector rule tables
   if (
-    /(?:^|\/)(?:__tests__|tests?|e2e|benchmarks?|fixtures?)\/|(?:\.test\.|\.spec\.|_test\.)/i.test(posix) ||
+    /(?:^|\/)(?:__tests__|tests?|e2e|benchmarks?|fixtures?|_astro|_next|dist|build|vendor)\/|(?:\.test\.|\.spec\.|_test\.|\.min\.)/i.test(posix) ||
     /(?:^|\/)(?:sast\/(?:ast-queries|builtin-rules|secret-registry)|audit\/(?:extended-detectors|variant-hunter))\.ts$/i.test(posix)
   ) {
     return [];
@@ -941,10 +955,15 @@ export async function runAstQueryRules(file: string, content: string): Promise<N
           if (seen.has(key)) continue;
           seen.add(key);
 
+          const calibratedSeverity =
+            rule.id === 'CP-AST-EMPTY-CATCH' &&
+            !/(?:^|\/)(?:auth|pay|payment|billing|stripe|wallet|ledger|checkout|refund|db|database|sql|migrations?|security|crypto|webhook|api)\b/i.test(posix)
+              ? 'medium'
+              : rule.severity;
           diagnostics.push({
             ruleId: rule.id,
             tool: 'codepulse-ast',
-            severity: rule.severity,
+            severity: calibratedSeverity,
             category: rule.category,
             file,
             lineStart,

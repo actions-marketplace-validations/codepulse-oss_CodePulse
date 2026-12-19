@@ -12,5 +12,5 @@ pipelines:
           name: CodePulse Review & SAST Gate
           image: node:22-bookworm-slim
           script:
-            - npx -y @codepulse-oss/cli@3.4.1 review --from "origin/${BITBUCKET_PR_DESTINATION_BRANCH}" --to HEAD --mode debate --wait
+            - npx -y @codepulse-oss/cli@3.4.2 review --from "origin/${BITBUCKET_PR_DESTINATION_BRANCH}" --to HEAD --mode debate --wait
 ```
