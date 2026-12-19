@@ -1,4 +1,4 @@
-﻿name: CodePulse CI
+name: CodePulse CI
 
 on:
   push:

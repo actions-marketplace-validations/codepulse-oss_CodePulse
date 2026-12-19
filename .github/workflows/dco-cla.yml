@@ -1,4 +1,4 @@
-﻿name: DCO & CLA Check
+name: DCO & CLA Check
 
 on:
   pull_request:

@@ -1,4 +1,4 @@
-﻿name: Refresh VirusTotal Badge
+name: Refresh VirusTotal Badge
 
 on:
   workflow_dispatch:

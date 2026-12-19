@@ -1,4 +1,4 @@
-﻿name: Sync GitHub Wiki
+name: Sync GitHub Wiki
 
 on:
   push:

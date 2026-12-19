@@ -1,4 +1,4 @@
-﻿name: Release Desktop, CLI & Docker
+name: Release Desktop, CLI & Docker
 
 on:
   push:
