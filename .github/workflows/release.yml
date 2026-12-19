@@ -281,7 +281,7 @@ jobs:
             const tag = process.env.TAG || 'v3.2.5';
             const files = fs.readdirSync('release-files').filter((f) => /^CodePulse-(?:Setup|Portable)-.*\.exe$/i.test(f));
             const shaLines = fs.readFileSync('release-files/SHA256SUMS.txt', 'utf8').trim().split(/\r?\n/);
-            let notes = `## ðŸ” Cryptographic Verification & Supply Chain Trust (${tag})\n\n`;
+            let notes = `## 🔐 Cryptographic Verification & Supply Chain Trust (${tag})\n\n`;
             notes += `- **SLSA Build Provenance:** Verify any artifact offline via \`gh attestation verify <file> --owner codepulse-oss\`.\n`;
             notes += `- **Windows SmartScreen Note:** Unsigned open-source binaries trigger Defender SmartScreen until a commercial EV / Azure Trusted Signing cert accumulates reputation. Verify the exact SHA-256 below before executing.\n\n`;
             notes += `| Installer / Artifact | SHA-256 | VirusTotal Scan |\n| --- | --- | --- |\n`;
@@ -377,7 +377,7 @@ jobs:
             for (const [fname, sha] of shaMap.entries()) {
               if (fname === 'SHA256SUMS.txt') continue;
               const vtText = vtRows.get(fname) || `[Check VirusTotal](https://www.virustotal.com/gui/file/${sha})`;
-              notes += `| \`${fname}\` | \`${sha.slice(0, 16)}â€¦\` | ${vtText} |\n`;
+              notes += `| \`${fname}\` | \`${sha.slice(0, 16)}…\` | ${vtText} |\n`;
             }
             fs.writeFileSync(`${process.env.RUNNER_TEMP}/release-notes-security.md`, notes);
             fs.writeFileSync(`${process.env.RUNNER_TEMP}/vt-setup-sha.txt`, setupSha);
