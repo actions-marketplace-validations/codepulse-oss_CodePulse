@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import envPaths from 'env-paths';
+import { isBlockedPrivateOrMetadataIp, isExplicitLoopbackHostname, safeFetchWithSsrfPinning } from '../audit/ssrf-fetch.js';
 import { isStrictOfflineMode } from '../utils/platform.js';
 import {
   PROVIDER_REGISTRY,
@@ -351,31 +352,22 @@ function computeKeysFingerprint(
   for (const p of PROVIDER_REGISTRY) {
     const k = (apiKeys[p.id] ?? process.env[p.envKeyName] ?? '').trim();
     const b = (baseUrls[p.id] ?? '').trim();
-    if (k && k !== 'local') {
-      keysEntries.push([`k:${p.id}`, crypto.scryptSync(k, 'cp-catalog-cache-v1', 8).toString('hex')]);
-    }
+    if (k && k !== 'local') keysEntries.push([`k:${p.id}`, k]);
     if (b) keysEntries.push([`b:${p.id}`, b]);
   }
+  if (keysEntries.length === 0) return 'nokeys';
   keysEntries.sort((a, b) => a[0].localeCompare(b[0]));
-  return crypto.createHash('sha256').update(JSON.stringify(keysEntries)).digest('hex').slice(0, 16);
+  return crypto.scryptSync(JSON.stringify(keysEntries), 'cp-catalog-cache-v1', 8).toString('hex');
 }
 
-function validateModelDiscoveryUrl(rawUrl: string, allowLocal: boolean): URL | null {
+function validateModelDiscoveryUrl(rawUrl: string, allowLoopback: boolean): URL | null {
   try {
     const u = new URL(rawUrl);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (u.username || u.password) return null;
     const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    // Block cloud instance metadata endpoints against SSRF
-    if (
-      host === '169.254.169.254' ||
-      host.startsWith('169.254.') ||
-      host === 'metadata.google.internal' ||
-      host === 'metadata.azure.internal' ||
-      host === '0.0.0.0'
-    ) {
-      return null;
-    }
-    if (!allowLocal && (host === 'localhost' || host === '127.0.0.1' || host === '::1')) {
+    const explicitLoopback = isExplicitLoopbackHostname(host);
+    if (isBlockedPrivateOrMetadataIp(host) && !(allowLoopback && explicitLoopback)) {
       return null;
     }
     return u;
@@ -475,7 +467,7 @@ export async function discoverProviderModels(
       error: `Unknown provider "${providerId}".`
     };
   }
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const injectedFetch = options.fetchImpl;
   const strictOffline = isStrictOfflineMode(options.airGapMode);
   const rawKey = (options.apiKey ?? process.env[provider.envKeyName] ?? '').trim();
   const apiKey = rawKey === 'local' ? '' : rawKey;
@@ -550,32 +542,42 @@ export async function discoverProviderModels(
 
   for (const baseEndpoint of endpoints) {
     if (strictOffline && !isLocalUrl(baseEndpoint)) continue;
-    const isBuiltIn =
-      baseEndpoint === provider.modelsEndpoint ||
-      baseEndpoint === 'https://gen.pollinations.ai/v1/models' ||
-      baseEndpoint === 'https://text.pollinations.ai/models';
-    const validatedUrl = validateModelDiscoveryUrl(baseEndpoint, isBuiltIn || provider.isLocal || Boolean(provider.isCustom) || isLocalUrl(baseEndpoint));
+    const allowLoopback = provider.isLocal || Boolean(provider.isCustom) || isLocalUrl(baseEndpoint);
+    const validatedUrl = validateModelDiscoveryUrl(baseEndpoint, allowLoopback);
     if (!validatedUrl) {
       lastError = `Blocked unsafe model discovery URL: ${baseEndpoint}`;
       continue;
     }
     lastEndpoint = validatedUrl.origin + validatedUrl.pathname;
-    if (provider.protocol === 'gemini-native' && hasRealKey && !isBuiltIn) {
-      validatedUrl.searchParams.set('key', apiKey);
-    }
     try {
-      const res = await fetchImpl(validatedUrl.href, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (!res.ok) {
-        const bodyTxt = await res.text().catch(() => '');
-        lastError = `HTTP ${res.status} from ${baseEndpoint}${bodyTxt ? `: ${bodyTxt.slice(0, 140)}` : ''}`;
-        if (res.status === 401 || res.status === 403) break;
+      let status: number;
+      let bodyText = '';
+      if (injectedFetch) {
+        const res = await injectedFetch(validatedUrl.href, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        status = res.status;
+        bodyText = await res.text().catch(() => '');
+      } else {
+        const res = await safeFetchWithSsrfPinning(validatedUrl.href, {
+          method: 'GET',
+          headers,
+          timeoutMs,
+          allowExplicitLoopback: allowLoopback,
+          airGapMode: strictOffline,
+          maxBodyBytes: 4_000_000
+        });
+        status = res.status;
+        bodyText = await res.text(4_000_000).catch(() => '');
+      }
+      if (status < 200 || status >= 300) {
+        lastError = `HTTP ${status} from ${lastEndpoint}${bodyText ? `: ${bodyText.slice(0, 140)}` : ''}`;
+        if (status === 401 || status === 403) break;
         continue;
       }
-      const json = (await res.json()) as unknown;
+      const json = JSON.parse(bodyText) as unknown;
       const parsed = parseProviderModelsResponse(provider, json);
       if (parsed.length > 0) {
         const part = partitionAndSortModels(parsed);
@@ -587,12 +589,12 @@ export async function discoverProviderModels(
           freeModels: part.freeModels,
           paidModels: part.paidModels,
           source: 'live',
-          endpointTried: baseEndpoint
+          endpointTried: lastEndpoint
         };
       }
-      lastError = `${baseEndpoint} returned 0 chat/code-capable models.`;
+      lastError = `${lastEndpoint} returned 0 chat/code-capable models.`;
     } catch (err) {
-      lastError = (err as Error)?.message || `Failed to reach ${baseEndpoint}`;
+      lastError = (err as Error)?.message || `Failed to reach ${lastEndpoint}`;
     }
   }
 
@@ -619,7 +621,7 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
   const providers = getRegisteredProvidersSorted();
   const cachePath = options.cachePath ?? getDefaultCachePath();
   const ttlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const injectedFetch = options.fetchImpl;
   const remoteTimeoutMs = options.remoteTimeoutMs ?? 4500;
   const localTimeoutMs = options.localTimeoutMs ?? 1500;
   const keysFingerprint = computeKeysFingerprint(options.apiKeys, options.baseUrls);
@@ -676,7 +678,7 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
       apiKey: suppliedKey,
       baseUrl: suppliedBase,
       airGapMode: options.airGapMode,
-      fetchImpl,
+      fetchImpl: injectedFetch,
       timeoutMs: provider.isLocal ? localTimeoutMs : remoteTimeoutMs
     });
     if (res.source === 'live') liveProviders.push(provider.id);
