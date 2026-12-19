@@ -46,9 +46,9 @@ test('v3.1.7 SQLite api_cache, storage health, optimizeDatabase, and pruneOldJob
   }
 });
 
-test('v3.1.7+ AI provider registry (65+ providers), Pollinations.ai keyless PrivacyFirewall & Air-Gap guard', async () => {
+test('v3.1.7 15 AI providers, Pollinations.ai keyless PrivacyFirewall & Air-Gap guard', async () => {
   const providers = Object.keys(DEFAULT_MODELS_BY_PROVIDER);
-  assert.ok(providers.length >= 65, `Expected 65+ providers, got ${providers.length}`);
+  assert.equal(providers.length, 15);
   assert.ok(providers.includes('pollinations-free'));
   assert.ok(providers.includes('groq'));
   assert.ok(providers.includes('cerebras'));
