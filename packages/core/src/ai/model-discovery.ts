@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import envPaths from 'env-paths';
@@ -32,6 +33,8 @@ export interface DiscoveredCatalog {
   freeModels: DiscoveredModel[];
   paidModels: DiscoveredModel[];
   allModels: DiscoveredModel[];
+  liveProviders?: string[];
+  fallbackProviders?: string[];
   cacheUpdatedAt?: string;
   fromCache: boolean;
 }
@@ -135,15 +138,19 @@ export function parseProviderModelsResponse(
       ? (item.pricing as Record<string, unknown>)
       : undefined;
     const displayName = String(item.display_name ?? item.displayName ?? item.name ?? humanizeModelId(rawId)).trim();
-    const { isFree, freeTierKind } = classifyModelFreeTier({
-      id: rawId,
-      displayName,
-      providerId: provider.id,
-      isLocal: provider.isLocal,
-      hasFreeTier: provider.hasFreeTier,
-      pricingPrompt: pricing?.prompt as number | string | null | undefined,
-      pricingCompletion: pricing?.completion as number | string | null | undefined
-    });
+    const itemTier = typeof item.tier === 'string' ? item.tier.toLowerCase() : '';
+    const { isFree, freeTierKind } =
+      provider.id === 'llm7' && itemTier === 'pro'
+        ? { isFree: false, freeTierKind: 'paid' as const }
+        : classifyModelFreeTier({
+            id: rawId,
+            displayName,
+            providerId: provider.id,
+            isLocal: provider.isLocal,
+            hasFreeTier: provider.hasFreeTier,
+            pricingPrompt: pricing?.prompt as number | string | null | undefined,
+            pricingCompletion: pricing?.completion as number | string | null | undefined
+          });
 
     const ctxVal =
       typeof item.context_length === 'number'
@@ -306,8 +313,10 @@ export function searchProvidersAndModels(
 
 export interface DiscoverModelsOptions {
   apiKeys?: Record<string, string | undefined>;
+  baseUrls?: Record<string, string | undefined>;
   providerIds?: string[];
   refresh?: boolean;
+  cacheOnly?: boolean;
   cachePath?: string;
   cacheTtlMs?: number;
   airGapMode?: boolean;
@@ -316,16 +325,81 @@ export interface DiscoverModelsOptions {
   localTimeoutMs?: number;
 }
 
+export interface DiscoverProviderModelsResult {
+  ok: boolean;
+  providerId: string;
+  providerName: string;
+  models: DiscoveredModel[];
+  freeModels: DiscoveredModel[];
+  paidModels: DiscoveredModel[];
+  source: 'live' | 'fallback';
+  error?: string;
+  endpointTried?: string;
+}
+
 interface CachePayload {
   updatedAt: string;
+  keysFingerprint?: string;
   models: DiscoveredModel[];
 }
 
-async function readCache(cachePath: string, ttlMs: number): Promise<CachePayload | null> {
+function computeKeysFingerprint(
+  apiKeys: Record<string, string | undefined> = {},
+  baseUrls: Record<string, string | undefined> = {}
+): string {
+  const hash = crypto.createHash('sha256');
+  const keysEntries: Array<[string, string]> = [];
+  for (const p of PROVIDER_REGISTRY) {
+    const k = (apiKeys[p.id] ?? process.env[p.envKeyName] ?? '').trim();
+    const b = (baseUrls[p.id] ?? '').trim();
+    if (k && k !== 'local') keysEntries.push([`k:${p.id}`, crypto.createHash('sha256').update(k).digest('hex').slice(0, 12)]);
+    if (b) keysEntries.push([`b:${p.id}`, b]);
+  }
+  keysEntries.sort((a, b) => a[0].localeCompare(b[0]));
+  hash.update(JSON.stringify(keysEntries));
+  return hash.digest('hex').slice(0, 16);
+}
+
+function buildModelsEndpointsForProvider(
+  provider: ProviderRegistryEntry,
+  customBaseUrl?: string,
+  hasRealKey = false
+): string[] {
+  const cleanCustom = (customBaseUrl ?? '').trim().replace(/\/+$/, '');
+  if (cleanCustom) {
+    const stripped = cleanCustom
+      .replace(/\/chat\/completions$/i, '')
+      .replace(/\/messages$/i, '')
+      .replace(/\/openai$/i, '');
+    if (provider.protocol === 'ollama-native') {
+      return [`${stripped.replace(/\/v1$/i, '')}/api/tags`, `${stripped}/models`];
+    }
+    if (provider.protocol === 'gemini-native') {
+      return [`${stripped}/models`];
+    }
+    if (stripped.endsWith('/models')) return [stripped];
+    if (stripped.endsWith('/v1') || stripped.endsWith('/v3') || stripped.endsWith('/v4') || stripped.endsWith('/api/v1')) {
+      return [`${stripped}/models`];
+    }
+    return [`${stripped}/models`, `${stripped}/v1/models`];
+  }
+  if (provider.id === 'pollinations-free' && hasRealKey) {
+    return ['https://gen.pollinations.ai/v1/models', 'https://text.pollinations.ai/models'];
+  }
+  if (provider.modelsEndpoint && /^https?:\/\//i.test(provider.modelsEndpoint)) {
+    return [provider.modelsEndpoint];
+  }
+  return [];
+}
+
+async function readCache(cachePath: string, ttlMs: number, expectedFingerprint?: string): Promise<CachePayload | null> {
   try {
     const raw = await fs.readFile(cachePath, 'utf8');
     const parsed = JSON.parse(raw) as CachePayload;
     if (!parsed?.updatedAt || !Array.isArray(parsed.models)) return null;
+    if (expectedFingerprint !== undefined && parsed.keysFingerprint !== expectedFingerprint) {
+      return null;
+    }
     const age = Date.now() - Date.parse(parsed.updatedAt);
     if (!Number.isFinite(age) || age > ttlMs) return null;
     return parsed;
@@ -334,10 +408,10 @@ async function readCache(cachePath: string, ttlMs: number): Promise<CachePayload
   }
 }
 
-async function writeCache(cachePath: string, models: DiscoveredModel[]): Promise<void> {
+async function writeCache(cachePath: string, models: DiscoveredModel[], keysFingerprint: string): Promise<void> {
   try {
     await fs.mkdir(path.dirname(cachePath), { recursive: true });
-    const payload: CachePayload = { updatedAt: new Date().toISOString(), models };
+    const payload: CachePayload = { updatedAt: new Date().toISOString(), keysFingerprint, models };
     await fs.writeFile(cachePath, JSON.stringify(payload, null, 2), 'utf8');
   } catch {
     // Non-fatal cache write failure
@@ -345,28 +419,199 @@ async function writeCache(cachePath: string, models: DiscoveredModel[]): Promise
 }
 
 /**
- * Concurrent, non-blocking live model discovery across the 74-provider registry
- * with 12-hour TTL local caching, strict local/remote timeouts, Air-Gap safety,
- * non-chat filtering, Free Models separation, and A -> Z sorting.
+ * Directly fetch live models for a single provider using the user's API key (or anonymous/local endpoint).
+ * Never serves a stale global cache — returns exact `{ source: 'live' | 'fallback', error? }`.
+ */
+export async function discoverProviderModels(
+  providerId: string,
+  options: {
+    apiKey?: string;
+    baseUrl?: string;
+    airGapMode?: boolean;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  } = {}
+): Promise<DiscoverProviderModelsResult> {
+  const provider = resolveProviderDescriptor(providerId);
+  if (!provider) {
+    return {
+      ok: false,
+      providerId,
+      providerName: providerId,
+      models: [],
+      freeModels: [],
+      paidModels: [],
+      source: 'fallback',
+      error: `Unknown provider "${providerId}".`
+    };
+  }
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const strictOffline = isStrictOfflineMode(options.airGapMode);
+  const rawKey = (options.apiKey ?? process.env[provider.envKeyName] ?? '').trim();
+  const apiKey = rawKey === 'local' ? '' : rawKey;
+  const hasRealKey = apiKey.length > 0;
+  const endpoints = buildModelsEndpointsForProvider(provider, options.baseUrl, hasRealKey).filter(
+    (u) => !u.includes('YOUR-RESOURCE') && !u.includes('YOUR-WORKSPACE') && !u.includes('ACCOUNT_ID')
+  );
+  const fallbackList = buildFallbackModelsForProvider(provider);
+
+  const canProbeWithoutKey =
+    provider.isLocal ||
+    Boolean(options.baseUrl?.trim()) ||
+    provider.id === 'pollinations-free' ||
+    provider.id === 'open_router' ||
+    provider.id === 'kilo' ||
+    provider.id === 'llm7';
+
+  if (endpoints.length === 0) {
+    const part = partitionAndSortModels(fallbackList);
+    return {
+      ok: true,
+      providerId: provider.id,
+      providerName: provider.name,
+      models: part.allModels,
+      freeModels: part.freeModels,
+      paidModels: part.paidModels,
+      source: 'fallback',
+      error: `${provider.name} does not expose a live /models endpoint${provider.baseUrl.includes('YOUR-') ? ' until you enter your custom Base URL' : ''}.`
+    };
+  }
+  if (!hasRealKey && !canProbeWithoutKey) {
+    const part = partitionAndSortModels(fallbackList);
+    return {
+      ok: true,
+      providerId: provider.id,
+      providerName: provider.name,
+      models: part.allModels,
+      freeModels: part.freeModels,
+      paidModels: part.paidModels,
+      source: 'fallback',
+      error: `Add a ${provider.name} API key (${provider.envKeyName}) to pull live models automatically.`
+    };
+  }
+  if (strictOffline && !endpoints.some((u) => isLocalUrl(u))) {
+    const part = partitionAndSortModels(fallbackList);
+    return {
+      ok: true,
+      providerId: provider.id,
+      providerName: provider.name,
+      models: part.allModels,
+      freeModels: part.freeModels,
+      paidModels: part.paidModels,
+      source: 'fallback',
+      error: 'Air-Gap / Offline mode blocked remote live model discovery.'
+    };
+  }
+
+  const headers: Record<string, string> = { ...(provider.extraHeaders ?? {}) };
+  if (hasRealKey) {
+    if (provider.protocol === 'gemini-native') {
+      headers['x-goog-api-key'] = apiKey;
+    } else if (provider.authHeader === 'x-api-key') {
+      headers['x-api-key'] = apiKey;
+    } else {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+  }
+
+  const timeoutMs = options.timeoutMs ?? (provider.isLocal ? 2000 : 8000);
+  let lastError = '';
+  let lastEndpoint = endpoints[0];
+
+  for (const baseEndpoint of endpoints) {
+    if (strictOffline && !isLocalUrl(baseEndpoint)) continue;
+    lastEndpoint = baseEndpoint;
+    const url =
+      provider.protocol === 'gemini-native' && hasRealKey
+        ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}`
+        : baseEndpoint;
+    try {
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (!res.ok) {
+        const bodyTxt = await res.text().catch(() => '');
+        lastError = `HTTP ${res.status} from ${baseEndpoint}${bodyTxt ? `: ${bodyTxt.slice(0, 140)}` : ''}`;
+        if (res.status === 401 || res.status === 403) break;
+        continue;
+      }
+      const json = (await res.json()) as unknown;
+      const parsed = parseProviderModelsResponse(provider, json);
+      if (parsed.length > 0) {
+        const part = partitionAndSortModels(parsed);
+        return {
+          ok: true,
+          providerId: provider.id,
+          providerName: provider.name,
+          models: part.allModels,
+          freeModels: part.freeModels,
+          paidModels: part.paidModels,
+          source: 'live',
+          endpointTried: baseEndpoint
+        };
+      }
+      lastError = `${baseEndpoint} returned 0 chat/code-capable models.`;
+    } catch (err) {
+      lastError = (err as Error)?.message || `Failed to reach ${baseEndpoint}`;
+    }
+  }
+
+  const part = partitionAndSortModels(fallbackList);
+  return {
+    ok: false,
+    providerId: provider.id,
+    providerName: provider.name,
+    models: part.allModels,
+    freeModels: part.freeModels,
+    paidModels: part.paidModels,
+    source: 'fallback',
+    error: lastError || `Could not fetch live models from ${provider.name}.`,
+    endpointTried: lastEndpoint
+  };
+}
+
+/**
+ * Concurrent, non-blocking live model discovery across the full provider registry
+ * with key-fingerprinted 12-hour TTL local caching, strict local/remote timeouts,
+ * Air-Gap safety, non-chat filtering, Free Models separation, and A -> Z sorting.
  */
 export async function discoverModels(options: DiscoverModelsOptions = {}): Promise<DiscoveredCatalog> {
   const providers = getRegisteredProvidersSorted();
   const cachePath = options.cachePath ?? getDefaultCachePath();
   const ttlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const remoteTimeoutMs = options.remoteTimeoutMs ?? 4000;
+  const remoteTimeoutMs = options.remoteTimeoutMs ?? 4500;
   const localTimeoutMs = options.localTimeoutMs ?? 1500;
-  const strictOffline = isStrictOfflineMode(options.airGapMode);
+  const keysFingerprint = computeKeysFingerprint(options.apiKeys, options.baseUrls);
 
-  if (!options.refresh) {
-    const cached = await readCache(cachePath, ttlMs);
+  if (!options.refresh && !options.providerIds?.length) {
+    const cached = await readCache(cachePath, ttlMs, keysFingerprint);
     if (cached && cached.models.length > 0) {
-      const normalized = cached.models.map((m) => ({ ...m, source: 'cache' as const }));
+      const normalized = cached.models.map((m) => ({
+        ...m,
+        source: m.source === 'fallback' ? ('fallback' as const) : ('cache' as const)
+      }));
+      const liveProvs = Array.from(new Set(normalized.filter((m) => m.source !== 'fallback').map((m) => m.providerId))).sort();
+      const fbProvs = providers.map((p) => p.id).filter((id) => !liveProvs.includes(id));
       return {
         providers,
         ...partitionAndSortModels(normalized),
+        liveProviders: liveProvs,
+        fallbackProviders: fbProvs,
         cacheUpdatedAt: cached.updatedAt,
         fromCache: true
+      };
+    }
+    if (options.cacheOnly) {
+      const fallbackAll = PROVIDER_REGISTRY.flatMap((p) => buildFallbackModelsForProvider(p));
+      return {
+        providers,
+        ...partitionAndSortModels(fallbackAll),
+        liveProviders: [],
+        fallbackProviders: providers.map((p) => p.id),
+        fromCache: false
       };
     }
   }
@@ -376,45 +621,29 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
     : null;
 
   const discovered: DiscoveredModel[] = [];
+  const liveProviders: string[] = [];
+  const fallbackProviders: string[] = [];
   const tasks = PROVIDER_REGISTRY.map(async (provider): Promise<DiscoveredModel[]> => {
     if (targetIds && !targetIds.has(provider.id)) {
+      fallbackProviders.push(provider.id);
       return buildFallbackModelsForProvider(provider);
     }
-    const apiKey = options.apiKeys?.[provider.id] ?? process.env[provider.envKeyName];
-    const hasEndpoint = Boolean(provider.modelsEndpoint && /^https?:\/\//i.test(provider.modelsEndpoint) && !provider.modelsEndpoint.includes('YOUR-RESOURCE') && !provider.modelsEndpoint.includes('ACCOUNT_ID'));
-    const canProbeLive =
-      hasEndpoint &&
-      (provider.isLocal || provider.id === 'pollinations-free' || provider.id === 'open_router' || provider.id === 'kilo' || Boolean(apiKey?.trim())) &&
-      (!strictOffline || isLocalUrl(provider.modelsEndpoint));
-
-    if (!canProbeLive || typeof fetchImpl !== 'function') {
-      return buildFallbackModelsForProvider(provider);
-    }
-
-    const headers: Record<string, string> = { ...(provider.extraHeaders ?? {}) };
-    if (apiKey?.trim()) {
-      if (provider.authHeader === 'x-api-key') headers['x-api-key'] = apiKey.trim();
-      else headers.Authorization = `Bearer ${apiKey.trim()}`;
-    }
-
-    const url =
-      provider.protocol === 'gemini-native' && apiKey?.trim()
-        ? `${provider.modelsEndpoint}?key=${encodeURIComponent(apiKey.trim())}`
-        : provider.modelsEndpoint;
-
-    try {
-      const res = await fetchImpl(url, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(provider.isLocal ? localTimeoutMs : remoteTimeoutMs)
-      });
-      if (!res.ok) return buildFallbackModelsForProvider(provider);
-      const json = (await res.json()) as unknown;
-      const parsed = parseProviderModelsResponse(provider, json);
-      return parsed.length > 0 ? parsed : buildFallbackModelsForProvider(provider);
-    } catch {
-      return buildFallbackModelsForProvider(provider);
-    }
+    const suppliedKey =
+      options.apiKeys?.[provider.id] ??
+      Object.entries(options.apiKeys ?? {}).find(([k]) => resolveProviderDescriptor(k)?.id === provider.id)?.[1];
+    const suppliedBase =
+      options.baseUrls?.[provider.id] ??
+      Object.entries(options.baseUrls ?? {}).find(([k]) => resolveProviderDescriptor(k)?.id === provider.id)?.[1];
+    const res = await discoverProviderModels(provider.id, {
+      apiKey: suppliedKey,
+      baseUrl: suppliedBase,
+      airGapMode: options.airGapMode,
+      fetchImpl,
+      timeoutMs: provider.isLocal ? localTimeoutMs : remoteTimeoutMs
+    });
+    if (res.source === 'live') liveProviders.push(provider.id);
+    else fallbackProviders.push(provider.id);
+    return res.models;
   });
 
   const results = await Promise.all(tasks);
@@ -422,12 +651,14 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 
   // Save cache only when doing full-registry discovery
   if (!targetIds && discovered.some((m) => m.source === 'live')) {
-    await writeCache(cachePath, discovered);
+    await writeCache(cachePath, discovered, keysFingerprint);
   }
 
   return {
     providers,
     ...partitionAndSortModels(discovered),
+    liveProviders: liveProviders.sort(),
+    fallbackProviders: fallbackProviders.sort(),
     cacheUpdatedAt: new Date().toISOString(),
     fromCache: false
   };

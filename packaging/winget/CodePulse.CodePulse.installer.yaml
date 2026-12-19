@@ -1,12 +1,12 @@
 PackageIdentifier: CodePulse.CodePulse
-PackageVersion: 3.4.2
+PackageVersion: 3.4.3
 InstallerType: nullsoft
 InstallerSwitches:
   Silent: /S
   SilentWithProgress: /S
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/codepulse-oss/CodePulse/releases/download/v3.4.2/CodePulse-Setup-3.4.2-x64.exe
+    InstallerUrl: https://github.com/codepulse-oss/CodePulse/releases/download/v3.4.3/CodePulse-Setup-3.4.3-x64.exe
     InstallerSha256: REPLACE_WITH_RELEASE_SHA256
 ManifestType: installer
 ManifestVersion: 1.6.0

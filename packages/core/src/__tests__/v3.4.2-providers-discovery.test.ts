@@ -10,11 +10,13 @@ import {
   classifyProviderHttpFailure,
   compareNaturalAlpha,
   discoverModels,
+  discoverProviderModels,
   getRegisteredProvidersSorted,
   isChatCodeCapableModelId,
   parseProviderModelsResponse,
   partitionAndSortModels,
   resetProviderCircuitBreakers,
+  resolveAiConfigFromEnv,
   resolveProviderDescriptor,
   sanitizeMessagesForFailover,
   searchProvidersAndModels
@@ -262,4 +264,88 @@ test('v3.4.2 circuit breaker & failover handle 402/403 immediate skip, 429/503 f
   const res422 = await client422.complete({ systemPrompt: 'sys', userPrompt: 'security code', jsonMode: true });
   assert.equal(res422.usedFallback, true);
   assert.equal(res422.text, 'ok-fallback');
+});
+
+test('v3.4.3 regression: openai routes to api.openai.com, pollinations avoids Bearer local, keys never cross-contaminate, and discoverProviderModels uses live keys', async () => {
+  // 1. Canonical 'openai' MUST route to api.openai.com/v1 (never ChatGPT Codex)
+  const openaiDesc = resolveProviderDescriptor('openai');
+  assert.equal(openaiDesc?.baseUrl, 'https://api.openai.com/v1');
+  assert.equal(openaiDesc?.envKeyName, 'OPENAI_API_KEY');
+  const codexDesc = resolveProviderDescriptor('openai_codex');
+  assert.equal(codexDesc?.baseUrl, 'https://chatgpt.com/backend-api/codex');
+  assert.equal(resolveProviderDescriptor('openai_api')?.id, 'openai');
+
+  // 2. Remote keyless providers (pollinations-free, llm7) MUST NOT receive synthetic apiKey='local'
+  const prevPollKey = process.env.POLLINATIONS_API_KEY;
+  const prevGenericKey = process.env.CODEPULSE_AI_API_KEY;
+  const prevActiveProv = process.env.CODEPULSE_AI_PROVIDER;
+  const prevGroqKey = process.env.GROQ_API_KEY;
+  delete process.env.POLLINATIONS_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  process.env.CODEPULSE_AI_PROVIDER = 'gemini';
+  process.env.CODEPULSE_AI_API_KEY = 'gemini-only-secret';
+  try {
+    const pollCfg = resolveAiConfigFromEnv({ provider: 'pollinations-free', model: 'openai-fast' });
+    assert.equal(pollCfg.apiKey, undefined, 'pollinations-free must not receive apiKey="local" or another provider key');
+    assert.equal(pollCfg.paceIntervalMs, 46_000, 'pollinations-free anonymous mode must keep 46s pacer enabled');
+
+    const llm7Cfg = resolveAiConfigFromEnv({ provider: 'llm7' });
+    assert.equal(llm7Cfg.apiKey, undefined, 'llm7 must not receive apiKey="local" or another provider key');
+
+    // 3. Switching to groq must NOT inherit Gemini's CODEPULSE_AI_API_KEY
+    const groqCfg = resolveAiConfigFromEnv({ provider: 'groq' });
+    assert.equal(groqCfg.apiKey, undefined, 'CODEPULSE_AI_API_KEY for gemini must not leak into groq');
+
+    // 4. Verify pollinations-free never sends Authorization header when anonymous
+    let seenAuth: string | null = null;
+    const pollClient = new ByokAiClient({
+      ...pollCfg,
+      paceIntervalMs: 0,
+      fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const hdrs = new Headers(init?.headers);
+        seenAuth = hdrs.get('authorization');
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }), { status: 200 });
+      }) as typeof fetch
+    });
+    const pollRes = await pollClient.complete({ systemPrompt: 'sys', userPrompt: 'ping' });
+    assert.equal(pollRes.text, 'OK');
+    assert.equal(seenAuth, null, 'Anonymous pollinations-free must not send Authorization header');
+  } finally {
+    if (prevPollKey === undefined) delete process.env.POLLINATIONS_API_KEY; else process.env.POLLINATIONS_API_KEY = prevPollKey;
+    if (prevGenericKey === undefined) delete process.env.CODEPULSE_AI_API_KEY; else process.env.CODEPULSE_AI_API_KEY = prevGenericKey;
+    if (prevActiveProv === undefined) delete process.env.CODEPULSE_AI_PROVIDER; else process.env.CODEPULSE_AI_PROVIDER = prevActiveProv;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = prevGroqKey;
+  }
+
+  // 5. discoverProviderModels pulls live models with caller's key & cache invalidates when keys change
+  const seenAuths: Record<string, string | null> = {};
+  const liveFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    const hdrs = new Headers(init?.headers);
+    seenAuths[u] = hdrs.get('authorization');
+    if (u === 'https://api.openai.com/v1/models' && hdrs.get('authorization') === 'Bearer sk-live-user-key') {
+      return new Response(JSON.stringify({ data: [{ id: 'gpt-4.1' }, { id: 'o4-mini' }, { id: 'text-embedding-3-small' }] }), { status: 200 });
+    }
+    return new Response('{}', { status: 401 });
+  }) as typeof fetch;
+
+  const single = await discoverProviderModels('openai', { apiKey: 'sk-live-user-key', fetchImpl: liveFetch });
+  assert.equal(single.source, 'live');
+  assert.deepEqual(single.models.map((m) => m.id).sort(), ['gpt-4.1', 'o4-mini']);
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cp-v343-fp-'));
+  try {
+    const cachePath = path.join(tmpDir, 'catalog.json');
+    const c1 = await discoverModels({ cachePath, fetchImpl: liveFetch });
+    const c2 = await discoverModels({
+      cachePath,
+      apiKeys: { openai: 'sk-live-user-key' },
+      fetchImpl: liveFetch
+    });
+    assert.equal(c1.fromCache, false);
+    assert.equal(c2.fromCache, false, 'Adding an API key must invalidate previous unauthenticated cache');
+    assert.ok(c2.liveProviders?.includes('openai'));
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });

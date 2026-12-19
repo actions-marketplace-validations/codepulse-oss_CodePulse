@@ -116,7 +116,7 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
   entry('lambda', 'Lambda Inference', 'https://api.lambda.ai/v1', 'LAMBDA_API_KEY', 'https://cloud.lambda.ai/', ['llama-3.3-70b-instruct-fp8']),
   entry('lightning', 'Lightning AI', 'https://lightning.ai/api/v1', 'LIGHTNING_API_KEY', 'https://lightning.ai/lightning-ai/model-apis/models', ['lightning-ai/DeepSeek-R1', 'openai/gpt-4o-mini'], { hasFreeTier: true }),
   entry('llamacpp', 'LLaMA.cpp Server', 'http://127.0.0.1:8080/v1', 'LLAMACPP_API_KEY', 'https://github.com/ggml-org/llama.cpp', ['local-model'], { isLocal: true, requiresKey: false }),
-  entry('llm7', 'LLM7.io', 'https://api.llm7.io/v1', 'LLM7_API_KEY', 'https://dash.llm7.io/', ['gpt-4o-mini', 'deepseek-r1'], { hasFreeTier: true, requiresKey: false }),
+  entry('llm7', 'LLM7.io (Free Tier)', 'https://api.llm7.io/v1', 'LLM7_API_KEY', 'https://dash.llm7.io/', ['gemma4:31b', 'gpt-oss:20b', 'mistral-Nemo-Instruct-2407'], { hasFreeTier: true, requiresKey: false }),
   entry('lmstudio', 'LM Studio', 'http://127.0.0.1:1234/v1', 'LMSTUDIO_API_KEY', 'https://lmstudio.ai/', ['local-model'], { isLocal: true, requiresKey: false }),
   entry('localai', 'LocalAI', 'http://127.0.0.1:8080/v1', 'LOCALAI_API_KEY', 'https://localai.io/', ['local-model'], { isLocal: true, requiresKey: false }),
   entry('minimax', 'MiniMax', 'https://api.minimax.io/v1', 'MINIMAX_API_KEY', 'https://platform.minimax.io/', ['MiniMax-M1', 'MiniMax-Text-01'], { supportsReasoningParam: true }),
@@ -131,8 +131,8 @@ export const PROVIDER_REGISTRY: readonly ProviderRegistryEntry[] = [
   entry('ollama', 'Ollama (Local)', 'http://127.0.0.1:11434', 'OLLAMA_API_KEY', 'https://ollama.com/', ['qwen2.5-coder:14b', 'qwen2.5-coder:7b', 'llama3.3:70b'], { protocol: 'ollama-native', isLocal: true, requiresKey: false }),
   entry('ollama_cloud', 'Ollama Cloud', 'https://ollama.com/v1', 'OLLAMA_API_KEY', 'https://ollama.com/settings/keys', ['qwen3-coder:480b', 'deepseek-v3.1:671b'], { hasFreeTier: true }),
   entry('open_router', 'OpenRouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', 'https://openrouter.ai/keys', ['anthropic/claude-sonnet-4', 'google/gemini-2.5-pro', 'openai/gpt-4.1', 'deepseek/deepseek-chat:free'], { hasFreeTier: true, supportsReasoningParam: true }),
-  entry('openai', 'OpenAI / ChatGPT Codex', 'https://chatgpt.com/backend-api/codex', 'OPENAI_CODEX_TOKEN', 'https://openai.com/', ['gpt-4.1', 'o4-mini'], { supportsReasoningParam: true }),
-  entry('openai_api', 'OpenAI API', 'https://api.openai.com/v1', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys', ['gpt-4.1', 'gpt-4.1-mini', 'o4-mini'], { supportsReasoningParam: true }),
+  entry('openai', 'OpenAI', 'https://api.openai.com/v1', 'OPENAI_API_KEY', 'https://platform.openai.com/api-keys', ['gpt-4.1', 'gpt-4.1-mini', 'o4-mini'], { supportsReasoningParam: true }),
+  entry('openai_codex', 'OpenAI / ChatGPT Codex', 'https://chatgpt.com/backend-api/codex', 'OPENAI_CODEX_TOKEN', 'https://openai.com/', ['gpt-4.1', 'o4-mini'], { supportsReasoningParam: true }),
   entry('openai_custom', 'Custom OpenAI-Compatible', 'http://127.0.0.1:11434/v1', 'CUSTOM_OPENAI_API_KEY', 'https://platform.openai.com/docs/api-reference', ['gpt-4o-mini'], { isCustom: true, requiresKey: false }),
   entry('opencode_go', 'OpenCode Go', 'https://opencode.ai/zen/go/v1', 'OPENCODE_API_KEY', 'https://opencode.ai/auth', ['glm-5', 'kimi-k2.5'], { supportsReasoningParam: true }),
   entry('opencode_zen', 'OpenCode Zen', 'https://opencode.ai/zen/v1', 'OPENCODE_API_KEY', 'https://opencode.ai/auth', ['claude-sonnet-4', 'gpt-5-mini'], { hasFreeTier: true, supportsReasoningParam: true }),
@@ -183,8 +183,16 @@ const PROVIDER_ALIASES: Record<string, string> = {
   dashscope: 'alibaba_cloud',
   moonshot: 'kimi',
   google_ai_studio: 'gemini',
-  openai: 'openai_api'
+  openai_api: 'openai'
 };
+
+export function resolveCanonicalProviderId(providerId: string): string {
+  return resolveProviderDescriptor(providerId)?.id ?? String(providerId ?? '').trim().toLowerCase();
+}
+
+export function getProviderEnvKeyName(providerId: string): string {
+  return resolveProviderDescriptor(providerId)?.envKeyName ?? 'CODEPULSE_AI_API_KEY';
+}
 
 export function resolveProviderDescriptor(providerId: string): ProviderRegistryEntry | undefined {
   const key = String(providerId ?? '').trim().toLowerCase();

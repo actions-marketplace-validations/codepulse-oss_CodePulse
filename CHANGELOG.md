@@ -2,6 +2,16 @@
 
 All notable changes to **CodePulse** are documented in this file.
 
+## [3.4.3] - 2026-12-19
+
+### AI Provider Fixes, Live Key-Backed Model Discovery & Profile Management
+- **Fixed `openai` Routing & Keyless Provider Auth Isolation:** Restored `openai` to canonical `https://api.openai.com/v1` (`OPENAI_API_KEY`) and moved ChatGPT Codex to `openai_codex` (`OPENAI_CODEX_TOKEN`). Stopped assigning synthetic `apiKey: 'local'` or sending `Authorization: Bearer local` to remote keyless providers (`pollinations-free`, `llm7`), preserving the 46s free-tier pacer on anonymous Pollinations.
+- **Zero Cross-Provider Key Contamination:** Replaced the legacy 15-entry `AI_PROVIDER_KEY_ENV` map with `getProviderKeyEnv()` covering all 86+ registered providers, scoped `CODEPULSE_AI_API_KEY` strictly to the active provider, and cleared stale generic keys when switching providers or deleting an active profile.
+- **True Live Model Auto-Discovery Using Your Own Keys:** Wired `GET /api/ai/catalog` and `GET /api/settings/models` to pass all saved environment, profile, and active provider keys/`baseUrl`s into `discoverModels()`, added SHA-256 `keysFingerprint` cache invalidation so adding or changing a key immediately refreshes live catalogs, and added `POST /api/ai/providers/models` with live `live`/`fallback` source reporting.
+- **Instant Cockpit UI Auto-Fetch & Zero Provider Clobbering:** Awaited catalog population before `loadSettings()` with full legacy alias preservation so saved providers never reset to `agnes`, added a **Fetch Models** button + debounced auto-fetch on provider change / API key paste / Base URL update, and surfaced explicit live vs fallback status directly beneath `#dialModel`.
+- **Built-In Free Reliability Fallback (Pollinations -> LLM7):** Added a transparent Privacy-Firewall-protected fallback to keyless `LLM7.io` (`gemma4:31b` / `gpt-oss:20b`) whenever Pollinations' free endpoint returns its upstream `HTTP 400 Invalid model or alias` error, updated `LLM7.io` default free models, and stopped mislabeling `llm7` `pro` tier models as free.
+- **Visible Saved AI Profile Deletion:** Added a live `#savedAiProfilesList` card list under **Settings → AI Providers** with 1-click **Activate** and red **Delete** buttons (with confirmation dialog) on every saved profile, synced `#deleteAiProfileBtn` enable/disable state, cleaned up active keys on deletion, and removed the duplicate default option in `#launcherAiSelect`.
+
 ## [3.4.2] - 2026-12-19
 
 ### Real-World Signal Quality, Framework Awareness & Executive Health Scoring

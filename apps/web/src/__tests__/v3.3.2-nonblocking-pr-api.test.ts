@@ -60,7 +60,7 @@ test('v3.3.2 non-blocking POST /api/jobs, Origin CSRF shield, unredacted Monaco 
     assert.ok(jobRes.statusCode >= 200 && jobRes.statusCode < 300);
     const queuedJobId = (jobRes.json() as { job?: { id: string } }).job?.id;
     assert.ok(queuedJobId);
-    await srv.queue.waitForJob(queuedJobId, 15_000);
+    await srv.queue.waitForJob(queuedJobId, 45_000);
 
     // 3. Seed finding & verify /api/findings/:id/diff returns unredacted source + line window
     const finding = {

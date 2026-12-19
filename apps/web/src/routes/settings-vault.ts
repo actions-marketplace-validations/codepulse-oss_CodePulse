@@ -27,9 +27,13 @@ import {
   computeWeightedPageRank,
   createPreFixSnapshot,
   detectArchitectureLayerViolations,
+  PROVIDER_REGISTRY,
   discoverModels,
+  discoverProviderModels,
   estimateScanBudget,
   getRegisteredProvidersSorted,
+  resolveCanonicalProviderId,
+  resolveProviderDescriptor,
   searchProvidersAndModels,
   estimateScanPreFlight,
   explainFindingLikeImNew,
@@ -130,7 +134,7 @@ import {
 } from '@codepulse-oss/mcp';
 import { safeResolveInside } from '@codepulse-oss/core';
 
-import { AI_PROVIDER_KEY_ENV, maskSecretTail, type DesktopPreferences, type WebServerContext } from './context.js';
+import { getProviderKeyEnv, maskSecretTail, type DesktopPreferences, type WebServerContext } from './context.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -637,7 +641,7 @@ export function registerSettingsVaultRoutes(
       await persistSecretsRecord({
         CODEPULSE_AI_PROVIDER: activeProvider,
         CODEPULSE_AI_API_KEY: trimmedKey,
-        [AI_PROVIDER_KEY_ENV[activeProvider] ?? 'CODEPULSE_AI_API_KEY']: trimmedKey
+        [getProviderKeyEnv(activeProvider)]: trimmedKey
       }).catch(() => undefined);
     }
     return {
@@ -698,8 +702,18 @@ export function registerSettingsVaultRoutes(
 
     if (body.apiKey && body.apiKey.trim()) {
       const trimmedKey = body.apiKey.trim();
-      envUpdates[AI_PROVIDER_KEY_ENV[activeProvider] ?? 'CODEPULSE_AI_API_KEY'] = trimmedKey;
+      const targetEnv = getProviderKeyEnv(activeProvider);
+      envUpdates[targetEnv] = trimmedKey;
       envUpdates.CODEPULSE_AI_API_KEY = trimmedKey;
+    } else if (body.provider) {
+      const prevProvider = db.getSetting<string>('ai.provider', '');
+      const targetEnv = getProviderKeyEnv(activeProvider);
+      const existingForTarget = targetEnv !== 'CODEPULSE_AI_API_KEY' ? process.env[targetEnv] : undefined;
+      if (existingForTarget && existingForTarget.trim()) {
+        envUpdates.CODEPULSE_AI_API_KEY = existingForTarget.trim();
+      } else if (resolveCanonicalProviderId(prevProvider || '') !== resolveCanonicalProviderId(activeProvider) || activeProvider === 'pollinations-free') {
+        envUpdates.CODEPULSE_AI_API_KEY = '';
+      }
     }
 
     if (body.githubToken && body.githubToken.trim()) {
@@ -857,7 +871,11 @@ export function registerSettingsVaultRoutes(
       secretUpdates.CODEPULSE_AI_MODEL = nextRecord.model;
       if (secretUpdates[`${prefix}_KEY`]) {
         secretUpdates.CODEPULSE_AI_API_KEY = secretUpdates[`${prefix}_KEY`];
-        secretUpdates[AI_PROVIDER_KEY_ENV[nextRecord.provider] ?? 'CODEPULSE_AI_API_KEY'] = secretUpdates[`${prefix}_KEY`];
+        secretUpdates[getProviderKeyEnv(nextRecord.provider)] = secretUpdates[`${prefix}_KEY`];
+      } else {
+        const targetEnv = getProviderKeyEnv(nextRecord.provider);
+        const existingForTarget = targetEnv !== 'CODEPULSE_AI_API_KEY' ? process.env[targetEnv] : undefined;
+        secretUpdates.CODEPULSE_AI_API_KEY = existingForTarget?.trim() || '';
       }
     }
 
@@ -885,17 +903,15 @@ export function registerSettingsVaultRoutes(
 
     const prefix = profileEnvPrefix(target.id);
     const savedKey = process.env[`${prefix}_KEY`];
-    const providerKeyEnv = AI_PROVIDER_KEY_ENV[target.provider];
+    const providerKeyEnv = getProviderKeyEnv(target.provider);
+    const fallbackProviderKey = providerKeyEnv !== 'CODEPULSE_AI_API_KEY' ? process.env[providerKeyEnv] : undefined;
+    const effectiveKey = savedKey?.trim() || fallbackProviderKey?.trim() || '';
     const updates: Record<string, string | undefined> = {
       CODEPULSE_AI_PROVIDER: target.provider,
       CODEPULSE_AI_MODEL: target.model,
-      ...(target.baseUrl ? { CODEPULSE_AI_BASE_URL: target.baseUrl } : {}),
-      ...(savedKey
-        ? {
-            CODEPULSE_AI_API_KEY: savedKey,
-            ...(providerKeyEnv ? { [providerKeyEnv]: savedKey } : {})
-          }
-        : {})
+      CODEPULSE_AI_BASE_URL: target.baseUrl ?? '',
+      CODEPULSE_AI_API_KEY: effectiveKey,
+      ...(effectiveKey && providerKeyEnv !== 'CODEPULSE_AI_API_KEY' ? { [providerKeyEnv]: effectiveKey } : {})
     };
     await persistSecretsRecord(updates);
 
@@ -920,7 +936,33 @@ export function registerSettingsVaultRoutes(
 
     const activeId = db.getSetting<string>('ai.activeProfileId', '');
     if (activeId === id) {
-      db.setSetting('ai.activeProfileId', next[0]?.id ?? '');
+      const fallbackProf = next[0];
+      db.setSetting('ai.activeProfileId', fallbackProf?.id ?? '');
+      if (fallbackProf) {
+        const fbPrefix = profileEnvPrefix(fallbackProf.id);
+        const fbKey = process.env[`${fbPrefix}_KEY`]?.trim() || '';
+        const fbEnvName = getProviderKeyEnv(fallbackProf.provider);
+        const envFallback = fbEnvName !== 'CODEPULSE_AI_API_KEY' ? process.env[fbEnvName]?.trim() || '' : '';
+        db.setSetting('ai.provider', fallbackProf.provider);
+        db.setSetting('ai.model', fallbackProf.model);
+        db.setSetting('ai.baseUrl', fallbackProf.baseUrl ?? '');
+        await persistSecretsRecord({
+          CODEPULSE_AI_PROVIDER: fallbackProf.provider,
+          CODEPULSE_AI_MODEL: fallbackProf.model,
+          CODEPULSE_AI_BASE_URL: fallbackProf.baseUrl ?? '',
+          CODEPULSE_AI_API_KEY: fbKey || envFallback
+        }).catch(() => undefined);
+      } else {
+        db.setSetting('ai.provider', 'pollinations-free');
+        db.setSetting('ai.model', 'openai-fast');
+        db.setSetting('ai.baseUrl', '');
+        await persistSecretsRecord({
+          CODEPULSE_AI_PROVIDER: 'pollinations-free',
+          CODEPULSE_AI_MODEL: 'openai-fast',
+          CODEPULSE_AI_BASE_URL: '',
+          CODEPULSE_AI_API_KEY: ''
+        }).catch(() => undefined);
+      }
     }
     return {
       ok: true,
@@ -929,9 +971,70 @@ export function registerSettingsVaultRoutes(
     };
   });
 
+  function collectConfiguredProviderCredentials(): {
+    apiKeys: Record<string, string | undefined>;
+    baseUrls: Record<string, string | undefined>;
+  } {
+    const apiKeys: Record<string, string | undefined> = {};
+    const baseUrls: Record<string, string | undefined> = {};
+    for (const p of PROVIDER_REGISTRY) {
+      const envVal = process.env[p.envKeyName]?.trim();
+      if (envVal && envVal !== 'local') {
+        apiKeys[p.id] = envVal;
+      }
+    }
+    const profiles = db.getSetting<AiProfileRecord[]>('ai.profiles', []) ?? [];
+    for (const prof of profiles) {
+      const canonical = resolveCanonicalProviderId(prof.provider);
+      const profKey = process.env[`${profileEnvPrefix(prof.id)}_KEY`]?.trim();
+      if (profKey && profKey !== 'local' && !apiKeys[canonical]) {
+        apiKeys[canonical] = profKey;
+      }
+      if (prof.baseUrl?.trim() && !baseUrls[canonical]) {
+        baseUrls[canonical] = prof.baseUrl.trim();
+      }
+    }
+    const activeProv = db.getSetting<string>('ai.provider', '');
+    if (activeProv) {
+      const canonicalActive = resolveCanonicalProviderId(activeProv);
+      const activeKey = process.env.CODEPULSE_AI_API_KEY?.trim();
+      if (activeKey && activeKey !== 'local' && !apiKeys[canonicalActive]) {
+        apiKeys[canonicalActive] = activeKey;
+      }
+      const activeBase = db.getSetting<string>('ai.baseUrl', '')?.trim();
+      if (activeBase && !baseUrls[canonicalActive]) {
+        baseUrls[canonicalActive] = activeBase;
+      }
+    }
+    return { apiKeys, baseUrls };
+  }
+
   app.get('/api/settings/models', async () => {
+    const creds = collectConfiguredProviderCredentials();
+    const catalog = await discoverModels({
+      apiKeys: creds.apiKeys,
+      baseUrls: creds.baseUrls,
+      cacheOnly: true,
+      airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
+      fetchImpl: options.fetchImpl
+    }).catch(() => null);
+    const merged: Record<string, string[]> = { ...CURATED_AI_MODELS };
+    if (catalog) {
+      const grouped = new Map<string, string[]>();
+      for (const m of catalog.allModels) {
+        if (!grouped.has(m.providerId)) grouped.set(m.providerId, []);
+        const list = grouped.get(m.providerId)!;
+        if (!list.includes(m.id)) list.push(m.id);
+      }
+      for (const [pid, list] of grouped.entries()) {
+        merged[pid] = list;
+        if (pid === 'open_router') merged.openrouter = list;
+        if (pid === 'github_models') merged['github-models'] = list;
+        if (pid === 'openai_custom') merged['openai-compatible'] = list;
+      }
+    }
     return {
-      models: CURATED_AI_MODELS,
+      models: merged,
       providers: getRegisteredProvidersSorted()
     };
   });
@@ -945,7 +1048,10 @@ export function registerSettingsVaultRoutes(
     };
     const refresh = qObj.refresh === '1' || qObj.refresh === 'true';
     const freeOnly = qObj.freeOnly === '1' || qObj.freeOnly === 'true';
+    const creds = collectConfiguredProviderCredentials();
     const catalog = await discoverModels({
+      apiKeys: creds.apiKeys,
+      baseUrls: creds.baseUrls,
       refresh,
       airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
       fetchImpl: options.fetchImpl
@@ -961,8 +1067,41 @@ export function registerSettingsVaultRoutes(
       totalModels: filtered.allModels.length,
       freeCount: filtered.freeModels.length,
       paidCount: filtered.paidModels.length,
+      liveProviders: catalog.liveProviders ?? [],
+      fallbackProviders: catalog.fallbackProviders ?? [],
       cacheUpdatedAt: catalog.cacheUpdatedAt,
       fromCache: catalog.fromCache
+    };
+  });
+
+  app.post('/api/ai/providers/models', async (request, reply) => {
+    const body = (request.body ?? {}) as {
+      provider?: string;
+      apiKey?: string;
+      baseUrl?: string;
+    };
+    const rawProv = String(body.provider ?? '').trim();
+    if (!rawProv) return reply.code(400).send({ ok: false, error: 'Provider id is required.' });
+    const desc = resolveProviderDescriptor(rawProv);
+    const canonical = desc?.id ?? rawProv;
+    const creds = collectConfiguredProviderCredentials();
+    const apiKey = body.apiKey?.trim() || creds.apiKeys[canonical] || undefined;
+    const baseUrl = body.baseUrl?.trim() || creds.baseUrls[canonical] || undefined;
+    const res = await discoverProviderModels(canonical, {
+      apiKey,
+      baseUrl,
+      airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
+      fetchImpl: options.fetchImpl
+    });
+    return {
+      ok: res.ok,
+      provider: res.providerId,
+      providerName: res.providerName,
+      source: res.source,
+      models: res.models.map((m) => m.id),
+      freeModels: res.freeModels,
+      paidModels: res.paidModels,
+      ...(res.error ? { error: res.error } : {})
     };
   });
 

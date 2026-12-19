@@ -28,6 +28,8 @@ import { maskSecrets } from '../utils/platform.js';
 import { PrivacyFirewall } from './privacy-firewall.js';
 import {
   PROVIDER_REGISTRY,
+  getProviderEnvKeyName,
+  resolveCanonicalProviderId,
   resolveProviderDescriptor
 } from './provider-registry.js';
 import { isDeepAuditDepth, type AuditDepth, type ReviewMode } from '../types/review.js';
@@ -471,7 +473,7 @@ export const MODEL_PRICING_USD_PER_1M: Record<string, { input: number; output: n
 };
 
 export function isKeylessProvider(provider: AiProviderKind): boolean {
-  return provider === 'pollinations-free' || provider === 'ollama' || provider === 'lmstudio';
+  return provider === 'pollinations-free' || provider === 'llm7' || provider === 'ollama' || provider === 'lmstudio';
 }
 
 export function isLocalOrLanHost(rawUrl: string): boolean {
@@ -784,23 +786,37 @@ export function resolveAiConfigFromEnv(overrides: Partial<AiProviderConfig> = {}
   let apiKey = overrides.apiKey;
   if (!apiKey) {
     const desc = resolveProviderDescriptor(envProvider);
-    const candidateEnvs = providerKeyEnv[envProvider] ?? [
-      ...(desc?.envKeyName ? [desc.envKeyName] : []),
-      'CODEPULSE_AI_API_KEY'
+    const canonicalRequested = resolveCanonicalProviderId(envProvider);
+    const canonicalEnvActive = process.env.CODEPULSE_AI_PROVIDER
+      ? resolveCanonicalProviderId(process.env.CODEPULSE_AI_PROVIDER)
+      : '';
+    const canFallbackToGenericKey =
+      envProvider !== 'pollinations-free' &&
+      (!canonicalEnvActive || canonicalEnvActive === canonicalRequested);
+
+    const specificEnvs = providerKeyEnv[envProvider]
+      ? providerKeyEnv[envProvider]!.filter((e) => e !== 'CODEPULSE_AI_API_KEY')
+      : [desc?.envKeyName ?? getProviderEnvKeyName(envProvider)].filter((e) => e && e !== 'CODEPULSE_AI_API_KEY');
+    const candidateEnvs = [
+      ...new Set([
+        ...specificEnvs,
+        ...(desc?.envKeyName && desc.envKeyName !== 'CODEPULSE_AI_API_KEY' ? [desc.envKeyName] : []),
+        ...(canFallbackToGenericKey ? ['CODEPULSE_AI_API_KEY'] : [])
+      ])
     ];
     for (const envVar of candidateEnvs) {
-      if (process.env[envVar]) {
-        apiKey = process.env[envVar];
+      if (process.env[envVar] && process.env[envVar]!.trim()) {
+        apiKey = process.env[envVar]!.trim();
         break;
       }
     }
+    // Only assign synthetic 'local' sentinel for genuine local runtimes — NEVER remote keyless providers like pollinations-free or llm7.
     if (
       !apiKey &&
       (envProvider === 'ollama' ||
         envProvider === 'lmstudio' ||
         envProvider === 'openai-compatible' ||
-        desc?.isLocal ||
-        desc?.requiresKey === false)
+        desc?.isLocal)
     ) {
       apiKey = 'local';
     }
@@ -975,7 +991,7 @@ export class ByokAiClient {
     cfg: AiProviderConfig,
     req: AiCompletionRequest
   ): { system: string; user: string; redactedCount: number } {
-    const isFreePublic = cfg.provider === 'pollinations-free';
+    const isFreePublic = cfg.provider === 'pollinations-free' || (cfg.provider === 'llm7' && !cfg.apiKey?.trim());
     const fwEnabled = isFreePublic || cfg.privacyFirewall !== false;
     if (!fwEnabled) {
       return {
@@ -1308,14 +1324,20 @@ export class ByokAiClient {
 
   private resolveChatCompletionsEndpoint(cfg: AiProviderConfig): string {
     const desc = resolveProviderDescriptor(cfg.provider);
+    const cleanKey = (cfg.apiKey ?? '').trim();
+    const hasRealKey = Boolean(cleanKey && cleanKey !== 'local');
     const rawBase = (
       cfg.baseUrl ||
+      (cfg.provider === 'pollinations-free' && hasRealKey ? 'https://gen.pollinations.ai/v1' : '') ||
       OPENAI_COMPATIBLE_BASE_URLS[cfg.provider] ||
       desc?.baseUrl ||
       'https://api.openai.com/v1'
     ).replace(/\/$/, '');
-    if (cfg.provider === 'pollinations-free') {
+    if (cfg.provider === 'pollinations-free' && !cfg.baseUrl && !hasRealKey) {
       return rawBase.endsWith('/openai') ? rawBase : `${rawBase}/openai`;
+    }
+    if (cfg.provider === 'pollinations-free' && /text\.pollinations\.ai$/i.test(rawBase)) {
+      return `${rawBase}/openai`;
     }
     if (rawBase.endsWith('/chat/completions')) return rawBase;
     if (desc?.protocol === 'ollama-native' && !rawBase.endsWith('/v1')) {
@@ -1336,7 +1358,8 @@ export class ByokAiClient {
       'Content-Type': 'application/json',
       ...(cfg.customHeaders ?? {})
     };
-    if (cfg.apiKey && cfg.apiKey.trim()) headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+    const cleanKey = (cfg.apiKey ?? '').trim();
+    if (cleanKey && cleanKey !== 'local') headers.Authorization = `Bearer ${cleanKey}`;
 
     const timeoutMs = Math.max(5000, Math.min(300_000, cfg.timeoutMs ?? 90_000));
     const isOpenAiReasoning = /^(?:openai\/)?o[134](?:[-_]|$)/i.test(model);
@@ -1613,6 +1636,59 @@ export class ByokAiClient {
     };
   }
 
+  private async tryPollinationsKeylessFallback(
+    req: AiCompletionRequest,
+    timeoutMs: number
+  ): Promise<AiCompletionResponse | null> {
+    const llm7Endpoint = 'https://api.llm7.io/v1/chat/completions';
+    for (const candidateModel of ['gemma4:31b', 'gpt-oss:20b']) {
+      try {
+        const fbRes = await this.fetchImpl(llm7Endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: combineAbortSignals(req.signal, Math.min(timeoutMs, 30_000)),
+          body: JSON.stringify({
+            model: candidateModel,
+            temperature: req.temperature ?? 0.15,
+            max_tokens: req.maxOutputTokens ?? 8192,
+            messages: [
+              { role: 'system', content: req.systemPrompt },
+              { role: 'user', content: req.userPrompt }
+            ]
+          })
+        });
+        if (!fbRes.ok) continue;
+        const fbJson = (await fbRes.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+          usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+        };
+        const fbText = fbJson.choices?.[0]?.message?.content ?? '';
+        if (!fbText) continue;
+        const fbPromptTok = fbJson.usage?.prompt_tokens ?? TokenBudgeter.estimateTokens(req.systemPrompt + req.userPrompt);
+        const fbCompTok = fbJson.usage?.completion_tokens ?? TokenBudgeter.estimateTokens(fbText);
+        getFlightRecorder().record({
+          level: 'warn',
+          source: 'ai',
+          event: 'pollinations_upstream_fallback',
+          statusCode: 200,
+          message: `Pollinations upstream alias outage (400) — transparently served via keyless LLM7 (${candidateModel}).`
+        });
+        return {
+          text: fbText,
+          promptTokens: fbPromptTok,
+          completionTokens: fbCompTok,
+          totalTokens: fbJson.usage?.total_tokens ?? fbPromptTok + fbCompTok,
+          model: candidateModel,
+          provider: 'llm7',
+          usedFallback: true
+        };
+      } catch {
+        // try next free candidate
+      }
+    }
+    return null;
+  }
+
   private async callOpenAiCompatible(cfg: AiProviderConfig, req: AiCompletionRequest, model: string): Promise<AiCompletionResponse> {
     const endpoint = this.resolveChatCompletionsEndpoint(cfg);
     this.assertAirGapPermitted(cfg, endpoint);
@@ -1624,11 +1700,12 @@ export class ByokAiClient {
       ...(desc?.extraHeaders ?? {}),
       ...(cfg.customHeaders ?? {})
     };
-    if (cfg.apiKey && cfg.apiKey.trim()) {
+    const cleanKey = (cfg.apiKey ?? '').trim();
+    if (cleanKey && cleanKey !== 'local') {
       if (desc?.authHeader === 'x-api-key') {
-        headers['x-api-key'] = cfg.apiKey.trim();
+        headers['x-api-key'] = cleanKey;
       } else {
-        headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+        headers.Authorization = `Bearer ${cleanKey}`;
       }
     }
 
@@ -1660,7 +1737,22 @@ export class ByokAiClient {
         ]
       })
     });
-    if (!res.ok) await this.handleErrorResponse(res, cfg.provider);
+    if (!res.ok) {
+      if (cfg.provider === 'pollinations-free' && !(cleanKey && cleanKey !== 'local') && res.status === 400 && !isStrictOfflineMode(cfg.airGapMode)) {
+        const peek = await res.clone().text().catch(() => '');
+        if (/invalid model or alias/i.test(peek)) {
+          const bridged = await this.tryPollinationsKeylessFallback(req, timeoutMs);
+          if (bridged) return bridged;
+          const err = new Error(
+            'Pollinations.ai free endpoint is returning an upstream alias error (HTTP 400: Invalid model or alias) and the backup keyless LLM7 tier is temporarily rate-limited. Wait ~60s, select LLM7.io / Ollama, or add a free API key (Gemini / Groq / Cerebras / OpenRouter).'
+          ) as Error & { status?: number; code?: string };
+          err.status = 400;
+          err.code = 'POLLINATIONS_UPSTREAM_OUTAGE';
+          throw err;
+        }
+      }
+      await this.handleErrorResponse(res, cfg.provider);
+    }
 
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;

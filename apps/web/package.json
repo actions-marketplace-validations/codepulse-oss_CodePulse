@@ -1,6 +1,6 @@
 {
   "name": "@codepulse-oss/web",
-  "version": "3.4.2",
+  "version": "3.4.3",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -32,9 +32,9 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@codepulse-oss/core": "^3.4.2",
-    "@codepulse-oss/github": "^3.4.2",
-    "@codepulse-oss/mcp": "^3.4.2",
+    "@codepulse-oss/core": "^3.4.3",
+    "@codepulse-oss/github": "^3.4.3",
+    "@codepulse-oss/mcp": "^3.4.3",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.0.2",

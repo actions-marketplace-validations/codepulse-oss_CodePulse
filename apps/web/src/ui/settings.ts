@@ -404,9 +404,18 @@ export async function loadSettings(onReload?: () => Promise<void>): Promise<void
     if (el) el.checked = Boolean(v);
   };
 
-  setVal('dialProvider', s.provider || 'gemini');
+  const setProviderVal = (id: string, rawProv: string) => {
+    if (userTouchedSettingIds.has(id)) return;
+    const el = document.getElementById(id) as HTMLSelectElement | null;
+    if (!el) return;
+    el.dataset.desiredProvider = rawProv;
+    const validIds = new Set(Array.from(el.options).map((o) => o.value));
+    const resolved = resolveUiProviderAlias(rawProv, validIds);
+    el.value = resolved || rawProv;
+  };
+  setProviderVal('dialProvider', s.provider || 'pollinations-free');
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', s.model);
-  setVal('quickAiProvider', s.provider || 'gemini');
+  setProviderVal('quickAiProvider', s.provider || 'pollinations-free');
   populateModelDropdown('quickAiProvider', 'quickAiModel', undefined, s.model);
   setVal('dialFastModel', s.fastModel || '');
   setVal('dialBaseUrl', s.baseUrl || '');
@@ -872,10 +881,46 @@ export function renderAiProfileSelectors(): void {
     const el = document.getElementById(id) as HTMLSelectElement | null;
     if (el) {
       el.innerHTML =
-        (id === 'launcherAiSelect' ? '<option value="">Active Vault (Default)</option>' : '') + optsHtml;
+        id === 'launcherAiSelect'
+          ? '<option value="">Active Vault (Default)</option>' +
+            state.aiProfiles
+              .map(
+                (p) =>
+                  `<option value="${escapeHtml(p.id)}" ${p.id === state.activeProfileId ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.provider)}/${escapeHtml(p.model)})</option>`
+              )
+              .join('')
+          : optsHtml;
       el.value = state.activeProfileId || '';
     }
   });
+  const delBtn = document.getElementById('deleteAiProfileBtn') as HTMLButtonElement | null;
+  if (delBtn) {
+    const selVal = (document.getElementById('aiProfileSelect') as HTMLSelectElement | null)?.value || state.activeProfileId || '';
+    delBtn.disabled = !selVal;
+  }
+  const listWrap = document.getElementById('savedAiProfilesList');
+  if (listWrap) {
+    if (state.aiProfiles.length === 0) {
+      listWrap.innerHTML = '<div class="muted" style="font-size:12px">No saved named profiles yet. Save one below to switch or delete anytime.</div>';
+    } else {
+      listWrap.innerHTML = state.aiProfiles
+        .map((p) => {
+          const isActive = p.id === state.activeProfileId;
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border-subtle,rgba(148,163,184,0.22));border-radius:8px;font-size:12px">
+            <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+              <strong>${escapeHtml(p.name)}</strong>
+              <span class="muted"> · ${escapeHtml(p.provider)}/${escapeHtml(p.model)}</span>
+              ${isActive ? ' <span class="pill pill-sm pill-ok">ACTIVE</span>' : ''}
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              ${isActive ? '' : `<button type="button" class="btn btn-xs btn-secondary" onclick="activateAiProfileUi('${escapeHtml(p.id)}', this)">Activate</button>`}
+              <button type="button" class="btn btn-xs btn-ghost" style="color:var(--red,#ef4444);border:1px solid rgba(239,68,68,0.35)" onclick="deleteAiProfileUi(this, '${escapeHtml(p.id)}')">Delete</button>
+            </div>
+          </div>`;
+        })
+        .join('');
+    }
+  }
   const verifierSel = document.getElementById('launcherVerifierSelect') as HTMLSelectElement | null;
   if (verifierSel) {
     const prevVer = verifierSel.value;
@@ -916,6 +961,8 @@ export function renderAiProfileSelectors(): void {
 }
 
 export function onSelectAiProfileInSettings(profileId: string): void {
+  const delBtn = document.getElementById('deleteAiProfileBtn') as HTMLButtonElement | null;
+  if (delBtn) delBtn.disabled = !profileId;
   const p = state.aiProfiles.find((x) => x.id === profileId);
   if (!p) return;
   const setVal = (id: string, v: string | number) => {
@@ -923,7 +970,12 @@ export function onSelectAiProfileInSettings(profileId: string): void {
     if (el) el.value = String(v);
   };
   setVal('dialProfileName', p.name);
-  setVal('dialProvider', p.provider);
+  const provEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
+  if (provEl) {
+    provEl.dataset.desiredProvider = p.provider;
+    const validIds = new Set(Array.from(provEl.options).map((o) => o.value));
+    provEl.value = resolveUiProviderAlias(p.provider, validIds) || p.provider;
+  }
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', p.model);
   setVal('dialFastModel', p.fastModel || '');
   setVal('dialBaseUrl', p.baseUrl || '');
@@ -931,6 +983,7 @@ export function onSelectAiProfileInSettings(profileId: string): void {
   setVal('dialMaxOutputTokens', p.maxOutputTokens ?? 8192);
   setVal('settingsAiTimeoutSec', p.timeoutSec ?? 90);
   togglePollinationsNoticeUi(p.provider);
+  void fetchLiveModelsForProviderUi(p.provider, { baseUrl: p.baseUrl || undefined, silent: true });
 }
 
 const PANE_LABELS: Record<string, string> = {
@@ -1072,25 +1125,61 @@ export async function pruneStorageUi(btnEl?: HTMLElement | null): Promise<void> 
   });
 }
 
+function resolveUiProviderAlias(raw: string, validIds: Set<string>): string {
+  const key = String(raw || '').trim();
+  if (!key) return '';
+  if (validIds.has(key)) return key;
+  const map: Record<string, string> = {
+    openrouter: 'open_router',
+    open_router: 'openrouter',
+    'github-models': 'github_models',
+    github_models: 'github-models',
+    'openai-compatible': 'openai_custom',
+    openai_custom: 'openai-compatible',
+    'anthropic-compatible': 'anthropic_custom',
+    anthropic_custom: 'anthropic-compatible',
+    openai_api: 'openai'
+  };
+  const alt = map[key];
+  return alt && validIds.has(alt) ? alt : '';
+}
+
 export function populateModelDropdown(providerId: string, selectId: string, customId?: string, currentVal?: string): void {
   const providerEl = document.getElementById(providerId) as HTMLSelectElement | null;
   const sel = document.getElementById(selectId) as HTMLSelectElement | null;
   if (!providerEl || !sel) return;
-  const rawModels = state.modelCatalog[providerEl.value] || ['gemini-2.5-pro'];
+  const pVal = providerEl.value;
+  const aliasKey =
+    pVal === 'open_router'
+      ? 'openrouter'
+      : pVal === 'github_models'
+        ? 'github-models'
+        : pVal === 'openai_custom'
+          ? 'openai-compatible'
+          : pVal === 'openai_api'
+            ? 'openai'
+            : '';
+  const rawModels = state.modelCatalog[pVal] || (aliasKey ? state.modelCatalog[aliasKey] : undefined) || [];
   const models = [...rawModels].sort(alphaCompare);
+  const effectiveCurrent = currentVal ?? (sel.value && sel.value !== '__custom__' ? sel.value : '');
   sel.innerHTML =
-    models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') +
-    '<option value="__custom__">Custom model...</option>';
+    (models.length > 0
+      ? models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
+      : '<option value="__custom__">Enter custom model id...</option>') +
+    (models.length > 0 ? '<option value="__custom__">Custom model...</option>' : '');
   const customEl = customId ? (document.getElementById(customId) as HTMLInputElement | null) : null;
-  if (currentVal && models.includes(currentVal)) {
-    sel.value = currentVal;
+  if (effectiveCurrent && models.includes(effectiveCurrent)) {
+    sel.value = effectiveCurrent;
     if (customEl) customEl.classList.add('hidden');
-  } else if (currentVal) {
+  } else if (effectiveCurrent) {
     sel.value = '__custom__';
     if (customEl) {
-      customEl.value = currentVal;
+      customEl.value = effectiveCurrent;
       customEl.classList.remove('hidden');
     }
+  } else if (models.length === 0 && customEl) {
+    sel.value = '__custom__';
+    customEl.classList.remove('hidden');
   }
 }
 
@@ -1135,23 +1224,23 @@ let cachedUniversalCatalog: {
 const alphaCompare = (a: string, b: string) =>
   a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 
-function populateProviderSelectsFromCatalog(providers: UiCatalogProvider[]): void {
+export function populateProviderSelectsFromCatalog(providers: UiCatalogProvider[]): void {
   if (!providers || providers.length === 0) return;
   const sorted = [...providers].sort((a, b) => alphaCompare(a.name, b.name));
+  const validIds = new Set(sorted.map((p) => p.id));
   for (const selId of ['dialProvider', 'quickAiProvider', 'wizProvider']) {
     const sel = document.getElementById(selId) as HTMLSelectElement | null;
     if (!sel) continue;
-    const prev = sel.value;
+    const prev = sel.dataset.desiredProvider || sel.value;
     sel.innerHTML = sorted
       .map((p) => {
         const suffix = p.isLocal ? ' · Local' : p.hasFreeTier ? ' · Free Tier' : '';
         return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${suffix}</option>`;
       })
       .join('');
-    if (prev && sorted.some((p) => p.id === prev)) sel.value = prev;
-    else if (prev === 'openrouter' && sorted.some((p) => p.id === 'open_router')) sel.value = 'open_router';
-    else if (prev === 'github-models' && sorted.some((p) => p.id === 'github_models')) sel.value = 'github_models';
-    else if (prev === 'openai-compatible' && sorted.some((p) => p.id === 'openai_custom')) sel.value = 'openai_custom';
+    const matched = resolveUiProviderAlias(prev, validIds);
+    if (matched) sel.value = matched;
+    else if (validIds.has('pollinations-free')) sel.value = 'pollinations-free';
   }
 }
 
@@ -1227,9 +1316,101 @@ export function clearModelBrowserSearchUi(): void {
 
 export function selectCatalogModelUi(providerId: string, modelId: string): void {
   const pEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
-  if (pEl) pEl.value = providerId;
+  if (pEl) {
+    pEl.dataset.desiredProvider = providerId;
+    pEl.value = providerId;
+  }
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', modelId);
   showToast('ok', `Selected ${providerId}/${modelId}`);
+}
+
+let liveModelsKeyTimer: ReturnType<typeof setTimeout> | null = null;
+let lastLiveModelsReqId = 0;
+
+export function scheduleFetchLiveModelsFromKeyInput(): void {
+  if (liveModelsKeyTimer) clearTimeout(liveModelsKeyTimer);
+  const key = (document.getElementById('dialApiKey') as HTMLInputElement | null)?.value.trim() || '';
+  if (key.length < 8) return;
+  liveModelsKeyTimer = setTimeout(() => {
+    void fetchLiveModelsForProviderUi(undefined, { silent: true });
+  }, 550);
+}
+
+export async function fetchLiveModelsForProviderUi(
+  providerOverride?: string,
+  opts: { silent?: boolean; apiKey?: string; baseUrl?: string; btnEl?: HTMLElement | null } = {}
+): Promise<void> {
+  const provEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
+  const statusEl = document.getElementById('dialModelsStatus');
+  const provider = (providerOverride || provEl?.value || '').trim();
+  if (!provider) return;
+  const apiKey = opts.apiKey ?? ((document.getElementById('dialApiKey') as HTMLInputElement | null)?.value.trim() || undefined);
+  const baseUrl = opts.baseUrl ?? ((document.getElementById('dialBaseUrl') as HTMLInputElement | null)?.value.trim() || undefined);
+  const reqId = ++lastLiveModelsReqId;
+
+  const exec = async () => {
+    if (statusEl) {
+      statusEl.textContent = `Fetching live models from ${provider}...`;
+      statusEl.style.color = 'var(--muted, #94a3b8)';
+    }
+    const res = await api<{
+      ok?: boolean;
+      provider?: string;
+      source?: 'live' | 'fallback';
+      models?: string[];
+      freeModels?: UiCatalogModel[];
+      paidModels?: UiCatalogModel[];
+      error?: string;
+    }>('/api/ai/providers/models', {
+      method: 'POST',
+      body: JSON.stringify({ provider, apiKey, baseUrl })
+    }).catch((err: Error) => ({
+      ok: false,
+      provider,
+      source: 'fallback' as const,
+      models: [] as string[],
+      freeModels: [] as UiCatalogModel[],
+      paidModels: [] as UiCatalogModel[],
+      error: err.message
+    }));
+
+    if (reqId !== lastLiveModelsReqId) return;
+    const canonical = res.provider || provider;
+    const models = Array.isArray(res.models) ? res.models : [];
+    if (models.length > 0) {
+      const sorted = [...new Set(models)].sort(alphaCompare);
+      state.modelCatalog[provider] = sorted;
+      state.modelCatalog[canonical] = sorted;
+      if (canonical === 'open_router') state.modelCatalog.openrouter = sorted;
+      if (canonical === 'github_models') state.modelCatalog['github-models'] = sorted;
+      if (canonical === 'openai_custom') state.modelCatalog['openai-compatible'] = sorted;
+      const curModel = getSelectedModelValue('dialModel', 'dialCustomModel');
+      populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', curModel || sorted[0]);
+      if (res.source === 'live') {
+        const otherFree = cachedUniversalCatalog.freeModels.filter((m) => m.providerId !== canonical);
+        const otherPaid = cachedUniversalCatalog.paidModels.filter((m) => m.providerId !== canonical);
+        cachedUniversalCatalog.freeModels = [...otherFree, ...(res.freeModels || [])];
+        cachedUniversalCatalog.paidModels = [...otherPaid, ...(res.paidModels || [])];
+        renderModelBrowserUi();
+      }
+    }
+    if (statusEl) {
+      if (res.source === 'live') {
+        statusEl.textContent = `✓ ${models.length} live model(s) loaded directly from ${provider}.`;
+        statusEl.style.color = 'var(--green, #22c55e)';
+      } else {
+        statusEl.textContent = `Fallback list (${models.length}) — ${res.error || 'add API key to pull live models.'}`;
+        statusEl.style.color = 'var(--amber, #f59e0b)';
+      }
+    }
+    if (!opts.silent) {
+      if (res.source === 'live') showToast('ok', `Loaded ${models.length} live model(s) from ${provider}.`);
+      else showToast('warn', res.error || `Using fallback list for ${provider}.`);
+    }
+  };
+
+  if (opts.btnEl) await withButtonLoading(opts.btnEl, exec);
+  else await exec();
 }
 
 export async function refreshUniversalModelCatalogUi(btnEl?: HTMLElement | null, refresh = true): Promise<void> {
@@ -1238,6 +1419,8 @@ export async function refreshUniversalModelCatalogUi(btnEl?: HTMLElement | null,
       providers?: UiCatalogProvider[];
       freeModels?: UiCatalogModel[];
       paidModels?: UiCatalogModel[];
+      liveProviders?: string[];
+      fallbackProviders?: string[];
     }>(`/api/ai/catalog${refresh ? '?refresh=1' : ''}`);
     if (!res || !Array.isArray(res.providers)) return;
     cachedUniversalCatalog = {
@@ -1252,13 +1435,26 @@ export async function refreshUniversalModelCatalogUi(btnEl?: HTMLElement | null,
     }
     for (const p of cachedUniversalCatalog.providers) {
       if (grouped[p.id]) {
-        state.modelCatalog[p.id] = grouped[p.id]!.sort(alphaCompare);
+        const sorted = grouped[p.id]!.sort(alphaCompare);
+        state.modelCatalog[p.id] = sorted;
+        if (p.id === 'open_router') state.modelCatalog.openrouter = sorted;
+        if (p.id === 'github_models') state.modelCatalog['github-models'] = sorted;
+        if (p.id === 'openai_custom') state.modelCatalog['openai-compatible'] = sorted;
       } else if (p.defaultModels?.length) {
         state.modelCatalog[p.id] = [...p.defaultModels].sort(alphaCompare);
       }
     }
     populateProviderSelectsFromCatalog(cachedUniversalCatalog.providers);
+    populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel');
+    populateModelDropdown('wizProvider', 'wizModel', 'wizCustomModel');
     renderModelBrowserUi();
+    if (btnEl && Array.isArray(res.liveProviders)) {
+      const statusEl = document.getElementById('dialModelsStatus');
+      if (statusEl) {
+        statusEl.textContent = `${res.liveProviders.length} provider(s) live-discovered · ${res.freeModels?.length ?? 0} free model(s)`;
+        statusEl.style.color = res.liveProviders.length > 0 ? 'var(--green, #22c55e)' : 'var(--muted, #94a3b8)';
+      }
+    }
   };
   if (btnEl) {
     await withButtonLoading(btnEl, async () => {

@@ -1,6 +1,6 @@
 {
   "name": "codepulse",
-  "version": "3.4.2",
+  "version": "3.4.3",
   "private": true,
   "description": "Production-grade, self-hostable & Windows-native AI Code Intelligence, Hybrid AST+SAST Review, Full-Repo Audit, Auto-Documentation, Controlled Auto-Fix, and Closed-Loop Agent Verification Platform.",
   "homepage": "https://github.com/codepulse-oss/CodePulse",
