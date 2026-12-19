@@ -1,4 +1,4 @@
-// Localized section headers, Hero text, and encyclopedic descriptions for all 9 CodePulse v3.4.3 READMEs.
+// Localized section headers, Hero text, and encyclopedic descriptions for all 9 CodePulse v3.4.4 READMEs.
 export const LOCALES = {
   en: {
     langName: 'English',
@@ -8,9 +8,9 @@ export const LOCALES = {
     subTagline:
       'Line-Anchored Overlapping Chunks (Zero 10k/30-Cap Cutoffs) · oxc-resolver + 4-Hop Taint · Z3 SMT Bounds Proofs · Live Ephemeral Exploit Prover · 36 Tree-sitter WASM Grammars · 20 Designer Themes · SLSA + VirusTotal Releases',
     heroQuickLinks: ['Download Desktop App', 'Sample Audit Report', 'Documentation Wiki', 'GitHub App', 'Privacy Policy', 'Terms of Use', 'Star on GitHub'],
-    whatsNewTitle: "What's New in CodePulse `v3.4.3` — Cross-Layer Verification, PGlite Replay & Enterprise Cockpit",
+    whatsNewTitle: "What's New in CodePulse `v3.4.4` — Cross-Layer Verification, PGlite Replay & Enterprise Cockpit",
     whatsNewLead:
-      '**CodePulse `v3.4.3`** introduces Cross-Layer Policy/Contract/RoPA verification, `@electric-sql/pglite` SQL migration replay, ephemeral exploit proofs, FinOps/CI/CD/Mobile/CSS scanners, Ed25519 offline licenses, `63` MCP tools + stdio LSP, and upgraded Cockpit triage views across **9 languages**:',
+      '**CodePulse `v3.4.4`** introduces Cross-Layer Policy/Contract/RoPA verification, `@electric-sql/pglite` SQL migration replay, ephemeral exploit proofs, FinOps/CI/CD/Mobile/CSS scanners, Ed25519 offline licenses, `63` MCP tools + stdio LSP, and upgraded Cockpit triage views across **9 languages**:',
     whatsNewItems: [
       ['Multi-Pass Deep Analysis Without Context Cutoffs', 'Streams full files via overlapping `250`-line (`20` overlap) line-anchored chunks, runs Two-Pass Discovery with AST tool lookups, cross-module synthesis, batched independent verification with reserved Verifier budget, pattern-variant sweeps, and resumable SQLite checkpoints (`0` / dynamic auto budget).'],
       ['Cross-Layer Policy Oracle, PGlite Replay & 12+ Blind-Spot Engines', 'Verifies code vs RBAC policies/OpenAPI/GraphQL diffs/GDPR RoPA (`policy-code-oracle`), replays PostgreSQL/Supabase/Drizzle/Prisma migrations in WASM PGlite, proves exploitable paths (`EXPLOITED -> BLOCKED`) in isolated worktrees, and detects SQL/RLS, Taint, OWASP LLM Top 10, Logic/Race/IDOR, FinOps/GPU, CI/CD, and Coupling `Auto-Split Plans`.'],
@@ -38,10 +38,10 @@ export const LOCALES = {
     ],
     sec1Title: '1. Why CodePulse? & 60-Second Quickstart',
     sec1Body:
-      'Most AI reviewers silently sample only a handful of files or truncate large files at `10,000` characters, upload raw source code to cloud relays, lack AST call-graph awareness, and miss DB migrations, RLS policies, LLM prompt injections, or race conditions.\n\n**CodePulse `v3.4.3`** runs locally on your machine or self-hosted server, builds a deterministic **Tree-sitter WASM + PGlite SQL + PageRank dependency graph**, protects every outgoing prompt behind a **Zero-Leak Privacy Firewall**, proves findings across an **independent verifier, Z3 SMT solver, and live worktree exploit prover**, tests impacted code directly, and prints cryptographic **PR Guarantee Receipts**.',
+      'Most AI reviewers silently sample only a handful of files or truncate large files at `10,000` characters, upload raw source code to cloud relays, lack AST call-graph awareness, and miss DB migrations, RLS policies, LLM prompt injections, or race conditions.\n\n**CodePulse `v3.4.4`** runs locally on your machine or self-hosted server, builds a deterministic **Tree-sitter WASM + PGlite SQL + PageRank dependency graph**, protects every outgoing prompt behind a **Zero-Leak Privacy Firewall**, proves findings across an **independent verifier, Z3 SMT solver, and live worktree exploit prover**, tests impacted code directly, and prints cryptographic **PR Guarantee Receipts**.',
     sec2Title: '2. Multi-Pass Deep Pipeline & Anti-Truncation Guarantees',
     sec2Body:
-      'Every deep scan in CodePulse `v3.4.3` follows an auditable multi-stage engineering pipeline with incremental SQLite checkpoints so large repositories never stall or silently drop context:',
+      'Every deep scan in CodePulse `v3.4.4` follows an auditable multi-stage engineering pipeline with incremental SQLite checkpoints so large repositories never stall or silently drop context:',
     sec3Title: '3. Core Architecture & Verification Matrix',
     sec4Title: '4. Installation & Cross-Platform Deployment',
     sec5Title: '5. Calm 2-Column Cockpit, 20 Themes & 9 Languages',
@@ -70,9 +70,9 @@ export const LOCALES = {
     subTagline:
       'تقطيع كامل للملفات بنوافذ سطور متداخلة (بلا حد 10k أو 30 نتيجة) · اكتشاف ثنائي + تحقق مستقل مضمون الميزانية · وضع test-suite الموحد + إيصال ضمان PR · 36 محلل Tree-sitter WASM · 20 ثيم مصمم · إصدارات SLSA + VirusTotal',
     heroQuickLinks: ['تنزيل تطبيق سطح المكتب', 'نموذج تقرير تفاعلي', 'موسوعة الويكي', 'تطبيق GitHub', 'سياسة الخصوصية', 'شروط الاستخدام', 'نجمة على GitHub'],
-    whatsNewTitle: 'ما الجديد في CodePulse `v3.4.3` — التحقق العابر للطبقات، محاكاة PGlite، وواجهة الاستوديو المطورة',
+    whatsNewTitle: 'ما الجديد في CodePulse `v3.4.4` — التحقق العابر للطبقات، محاكاة PGlite، وواجهة الاستوديو المطورة',
     whatsNewLead:
-      'يقدم إصدار **`CodePulse v3.4.3`** التحقق العابر للطبقات (السياسات وعقود OpenAPI/GraphQL وسجل RoPA)، ومحاكاة ترحيلات SQL عبر `@electric-sql/pglite`، وإثبات الثغرات عملياً، والتراخيص الموقعة بـ Ed25519، و63 أداة MCP مع خادم LSP:',
+      'يقدم إصدار **`CodePulse v3.4.4`** التحقق العابر للطبقات (السياسات وعقود OpenAPI/GraphQL وسجل RoPA)، ومحاكاة ترحيلات SQL عبر `@electric-sql/pglite`، وإثبات الثغرات عملياً، والتراخيص الموقعة بـ Ed25519، و63 أداة MCP مع خادم LSP:',
     whatsNewItems: [
       ['محرك الفحص العميق متعدد المراحل بلا اقتطاع', 'تقطيع متداخل بنوافذ `250` سطراً وتداخل `20` سطراً بوسوم `[Lnnn]`، واكتشاف متقدم بأدوات AST، وتخليق عابر للملفات، وتحقق مستقل مع ميزانية مخصصة لمرحلة التحقق، وصائد النسخ المشابهة، ونقاط حفظ SQLite `scan_checkpoints` للاستئناف الفوري وتقدير دقيق للشرائح والدفعات.'],
       ['أوراكل السياسات والعقود، محاكاة PGlite وأكثر من 12 محركاً للثغرات المخفية', 'مطابقة الشيفرة مع سياسات RBAC وعقود OpenAPI/GraphQL وGDPR/PDPL RoPA، وتشغيل ترحيلات PostgreSQL/Supabase في PGlite الفعلي، وإثبات الاستغلال (`EXPLOITED -> BLOCKED`) داخل worktree معزول، وفحص SQL/RLS وتلوث البيانات وOWASP LLM Top 10 وسباقات المنطق وFinOps وCI/CD.'],
@@ -100,9 +100,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. لماذا CodePulse؟ والبداية السريعة في 60 ثانية',
     sec1Body:
-      'تقتطع معظم أدوات المراجعة الذكية أول 8–10 ملفات فقط أو تقص الملفات الكبيرة عند `10,000` حرف، وترسل شيفرتك المصدرية إلى خوادم سحابية وسيطة دون فهم رسم التبعيات (AST Graph). على النقيض تماماً، يعمل **CodePulse `v3.4.3`** محلياً بالكامل على جهازك أو خادمك الخاص، ويبني رسماً حتمياً عبر **Tree-sitter WASM + PGlite + PageRank**، ويحجب الأسرار خلف **جدار الخصوصية المحلي**، ويتحقق من كل ثغرة عبر وكيل مستقل وإثباتات Z3 SMT، ويصدر **إيصالات ضمان PR** مشفرة.',
+      'تقتطع معظم أدوات المراجعة الذكية أول 8–10 ملفات فقط أو تقص الملفات الكبيرة عند `10,000` حرف، وترسل شيفرتك المصدرية إلى خوادم سحابية وسيطة دون فهم رسم التبعيات (AST Graph). على النقيض تماماً، يعمل **CodePulse `v3.4.4`** محلياً بالكامل على جهازك أو خادمك الخاص، ويبني رسماً حتمياً عبر **Tree-sitter WASM + PGlite + PageRank**، ويحجب الأسرار خلف **جدار الخصوصية المحلي**، ويتحقق من كل ثغرة عبر وكيل مستقل وإثباتات Z3 SMT، ويصدر **إيصالات ضمان PR** مشفرة.',
     sec2Title: '2. معمارية خط الأنابيب العميق وضمانات عدم الاقتطاع',
-    sec2Body: 'يمر كل فحص عميق في `v3.4.3` بخط أنابيب متعدد المراحل مع حفظ تقدم SQLite (`scan_checkpoints`) لاستئناف المستودعات الضخمة دون فقدان السياق:',
+    sec2Body: 'يمر كل فحص عميق في `v3.4.4` بخط أنابيب متعدد المراحل مع حفظ تقدم SQLite (`scan_checkpoints`) لاستئناف المستودعات الضخمة دون فقدان السياق:',
     sec3Title: '3. مصفوفة المعمارية والتحقق متعددة الطبقات',
     sec4Title: '4. التثبيت والنشر عبر الأنظمة (Windows / macOS / Linux / Docker)',
     sec5Title: '5. واجهة الاستوديو الهادئة، 20 ثيم مصمم، و9 لغات كاملة',
@@ -131,9 +131,9 @@ export const LOCALES = {
     subTagline:
       'Fragmentación Completa Sin Cortes 10k/30 · Descubrimiento + Verificador Independiente Reservado · Modo test-suite + Bucle Runtime + Recibo PR · 36 Gramáticas Tree-sitter WASM · 20 Temas · SLSA + VirusTotal',
     heroQuickLinks: ['Descargar App de Escritorio', 'Informe de Muestra Interactivo', 'Wiki de Documentación', 'App de GitHub', 'Política de Privacidad', 'Términos de Uso', 'Estrella en GitHub'],
-    whatsNewTitle: 'Novedades en CodePulse `v3.4.3` — Verificación Cross-Layer, PGlite y Cockpit Empresarial',
+    whatsNewTitle: 'Novedades en CodePulse `v3.4.4` — Verificación Cross-Layer, PGlite y Cockpit Empresarial',
     whatsNewLead:
-      '**CodePulse `v3.4.3`** incorpora verificación Cross-Layer de políticas/contratos/RoPA, replay SQL en `@electric-sql/pglite`, prueba de exploits en worktree, licencias offline Ed25519 y 63 herramientas MCP + LSP en 9 idiomas:',
+      '**CodePulse `v3.4.4`** incorpora verificación Cross-Layer de políticas/contratos/RoPA, replay SQL en `@electric-sql/pglite`, prueba de exploits en worktree, licencias offline Ed25519 y 63 herramientas MCP + LSP en 9 idiomas:',
     whatsNewItems: [
       ['Motor Profundo Multi-Paso sin Truncamiento', 'Ventanas solapadas de `250` líneas (`20` solapamiento, anclas `[Lnnn]`), descubrimiento con herramientas AST, verificador independiente con presupuesto reservado, Cazador de Variantes y checkpoints SQLite `scan_checkpoints`.'],
       ['Oráculo de Políticas, Replay PGlite y Motores de Puntos Ciegos', 'Valida políticas RBAC, OpenAPI/GraphQL diffs y RoPA GDPR, reproduce migraciones PostgreSQL/Supabase en PGlite WASM, prueba exploits (`EXPLOITED -> BLOCKED`) en worktrees y audita SQL/RLS, Taint, LLM Top 10, FinOps, CI/CD y `Auto-Split Plan`.'],
@@ -161,9 +161,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. ¿Por qué CodePulse? e Inicio Rápido en 60s',
     sec1Body:
-      'La mayoría de revisores IA truncan los archivos a `10,000` caracteres, inspeccionan solo unos pocos archivos por lote, suben código fuente a servidores externos y carecen de grafos de llamadas AST.\n\n**CodePulse `v3.4.3`** se ejecuta localmente en tu máquina o servidor propio, indexa todo tu repositorio con **Tree-sitter WASM + PGlite + PageRank**, enmascara secretos antes de cualquier llamada IA mediante **Privacy Firewall**, demuestra vulnerabilidades reales con Z3 SMT y verificadores independientes, y emite **Recibos de Garantía PR** verificables.',
+      'La mayoría de revisores IA truncan los archivos a `10,000` caracteres, inspeccionan solo unos pocos archivos por lote, suben código fuente a servidores externos y carecen de grafos de llamadas AST.\n\n**CodePulse `v3.4.4`** se ejecuta localmente en tu máquina o servidor propio, indexa todo tu repositorio con **Tree-sitter WASM + PGlite + PageRank**, enmascara secretos antes de cualquier llamada IA mediante **Privacy Firewall**, demuestra vulnerabilidades reales con Z3 SMT y verificadores independientes, y emite **Recibos de Garantía PR** verificables.',
     sec2Title: '2. Arquitectura Multi-Paso y Cero Truncamiento',
-    sec2Body: 'Cada auditoría profunda en `v3.4.3` ejecuta una canalización determinista e IA de múltiples etapas respaldada por checkpoints SQLite (`scan_checkpoints`):',
+    sec2Body: 'Cada auditoría profunda en `v3.4.4` ejecuta una canalización determinista e IA de múltiples etapas respaldada por checkpoints SQLite (`scan_checkpoints`):',
     sec3Title: '3. Matriz de Arquitectura y Verificación',
     sec4Title: '4. Instalación y Despliegue Multiplataforma',
     sec5Title: '5. Cockpit Calm de 2 Columnas, 20 Temas y 9 Idiomas',
@@ -192,9 +192,9 @@ export const LOCALES = {
     subTagline:
       'Découpage Complet Sans Limite 10k/30 · Découverte + Vérificateur Indépendant Réservé · Mode test-suite + Boucle Runtime + Reçu PR · 36 Grammaires Tree-sitter WASM · 20 Thèmes · SLSA + VirusTotal',
     heroQuickLinks: ['Télécharger l’App Desktop', 'Rapport Exemple Interactif', 'Wiki Documentation', 'App GitHub', 'Politique de Confidentialité', 'Conditions d’Utilisation', 'Étoile sur GitHub'],
-    whatsNewTitle: 'Nouveautés de CodePulse `v3.4.3` — Vérification Cross-Layer, PGlite & Cockpit Entreprise',
+    whatsNewTitle: 'Nouveautés de CodePulse `v3.4.4` — Vérification Cross-Layer, PGlite & Cockpit Entreprise',
     whatsNewLead:
-      '**CodePulse `v3.4.3`** introduit l’oracle Cross-Layer (politiques, contrats OpenAPI/GraphQL, registre RoPA), le replay SQL `@electric-sql/pglite`, la preuve d’exploits en worktree, les licences hors-ligne Ed25519 et 63 outils MCP + LSP en 9 langues :',
+      '**CodePulse `v3.4.4`** introduit l’oracle Cross-Layer (politiques, contrats OpenAPI/GraphQL, registre RoPA), le replay SQL `@electric-sql/pglite`, la preuve d’exploits en worktree, les licences hors-ligne Ed25519 et 63 outils MCP + LSP en 9 langues :',
     whatsNewItems: [
       ['Moteur Profond Multi-Passes Sans Troncature', 'Fenêtres chevauchantes (`250` lignes, `20` de recouvrement, ancres `[Lnnn]`), découverte outillée AST, vérificateur indépendant à budget réservé, Chasseur de Variantes et reprise SQLite `scan_checkpoints`.'],
       ['Oracle Politiques/Contrats, Replay PGlite & Moteurs Angles Morts', 'Vérifie politiques RBAC, diffs OpenAPI/GraphQL et RoPA GDPR, rejoue les migrations PostgreSQL/Supabase dans PGlite WASM, prouve les exploits (`EXPLOITED -> BLOCKED`) en worktree et analyse SQL/RLS, Taint, LLM Top 10, FinOps, CI/CD et `Auto-Split Plan`.'],
@@ -222,9 +222,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. Pourquoi CodePulse ? & Démarrage en 60s',
     sec1Body:
-      'La plupart des analyseurs IA coupent les gros fichiers à `10,000` caractères, envoient le code vers des relais cloud opaques et ignorent les graphes d’appels AST.\n\n**CodePulse `v3.4.3`** s’exécute localement sur votre poste ou serveur privé, indexe votre code avec **Tree-sitter WASM + PGlite + PageRank**, protège chaque invite via le **Privacy Firewall Zéro-Fuite**, prouve chaque alerte avec Z3 SMT et des vérificateurs indépendants et génère des **Reçus de Garantie PR** vérifiables.',
+      'La plupart des analyseurs IA coupent les gros fichiers à `10,000` caractères, envoient le code vers des relais cloud opaques et ignorent les graphes d’appels AST.\n\n**CodePulse `v3.4.4`** s’exécute localement sur votre poste ou serveur privé, indexe votre code avec **Tree-sitter WASM + PGlite + PageRank**, protège chaque invite via le **Privacy Firewall Zéro-Fuite**, prouve chaque alerte avec Z3 SMT et des vérificateurs indépendants et génère des **Reçus de Garantie PR** vérifiables.',
     sec2Title: '2. Pipeline Multi-Passes & Zéro Troncature',
-    sec2Body: 'Chaque audit approfondi `v3.4.3` suit un pipeline multi-étapes reproductible avec points de reprise SQLite (`scan_checkpoints`) :',
+    sec2Body: 'Chaque audit approfondi `v3.4.4` suit un pipeline multi-étapes reproductible avec points de reprise SQLite (`scan_checkpoints`) :',
     sec3Title: '3. Matrice d’Architecture & Vérification',
     sec4Title: '4. Installation & Déploiement Multi-OS',
     sec5Title: '5. Cockpit Calm 2 Colonnes, 20 Thèmes & 9 Langues',
@@ -253,9 +253,9 @@ export const LOCALES = {
     subTagline:
       'Überlappendes Full-File-Chunking (Kein 10k/30-Limit) · Discovery + Reservierter Verifier · Test-Suite-Modus + Runtime Loop + PR-Garantiebeleg · 36 Tree-sitter WASM-Grammatiken · 20 Themes · SLSA + VirusTotal',
     heroQuickLinks: ['Desktop-App Herunterladen', 'Interaktiver Beispielbericht', 'Dokumentations-Wiki', 'GitHub-App', 'Datenschutz', 'Nutzungsbedingungen', 'Stern auf GitHub'],
-    whatsNewTitle: 'Neu in CodePulse `v3.4.3` — Cross-Layer-Prüfung, PGlite-Replay & Team-Cockpit',
+    whatsNewTitle: 'Neu in CodePulse `v3.4.4` — Cross-Layer-Prüfung, PGlite-Replay & Team-Cockpit',
     whatsNewLead:
-      '**CodePulse `v3.4.3`** bringt Cross-Layer-Policy/Contract/RoPA-Prüfung, `@electric-sql/pglite`-SQL-Migrations-Replay, Worktree-Exploit-Beweise, signierte Ed25519-Lizenzen und 63 MCP-Tools + LSP in 9 Sprachen:',
+      '**CodePulse `v3.4.4`** bringt Cross-Layer-Policy/Contract/RoPA-Prüfung, `@electric-sql/pglite`-SQL-Migrations-Replay, Worktree-Exploit-Beweise, signierte Ed25519-Lizenzen und 63 MCP-Tools + LSP in 9 Sprachen:',
     whatsNewItems: [
       ['Multi-Pass Deep Engine ohne Kürzungen', 'Überlappende Zeilenfenster (`250` Zeilen, `20` Überlappung, `[Lnnn]`-Marken), AST-gestützte Discovery, unabhängiger Verifier mit reserviertem Budget, Bug Variant Hunter und SQLite `scan_checkpoints`.'],
       ['Cross-Layer-Orakel, PGlite-Replay & Blind-Spot-Engines', 'Prüft RBAC-Policies, OpenAPI/GraphQL-Diffs und GDPR-RoPA, spielt PostgreSQL/Supabase-Migrationen in WASM PGlite ab, beweist Exploits (`EXPLOITED -> BLOCKED`) im Worktree und prüft SQL/RLS, Taint, LLM Top 10, FinOps, CI/CD & `Auto-Split Plan`.'],
@@ -283,9 +283,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. Warum CodePulse? & 60-Sekunden-Schnellstart',
     sec1Body:
-      'Viele KI-Code-Reviewer kürzen große Dateien still bei `10.000` Zeichen, laden Quellcode auf externe Cloud-Relays hoch und ignorieren AST-Aufrufgraphen.\n\n**CodePulse `v3.4.3`** läuft vollständig lokal oder selbst gehostet, erstellt einen deterministischen **Tree-sitter WASM + PGlite + PageRank**-Abhängigkeitsgraphen, schützt jeden Prompt durch die **Zero-Leak Privacy Firewall**, verifiziert Treffer mit Z3 SMT & unabhängigem Verifier und druckt kryptografische **PR-Garantiebelege**.',
+      'Viele KI-Code-Reviewer kürzen große Dateien still bei `10.000` Zeichen, laden Quellcode auf externe Cloud-Relays hoch und ignorieren AST-Aufrufgraphen.\n\n**CodePulse `v3.4.4`** läuft vollständig lokal oder selbst gehostet, erstellt einen deterministischen **Tree-sitter WASM + PGlite + PageRank**-Abhängigkeitsgraphen, schützt jeden Prompt durch die **Zero-Leak Privacy Firewall**, verifiziert Treffer mit Z3 SMT & unabhängigem Verifier und druckt kryptografische **PR-Garantiebelege**.',
     sec2Title: '2. Mehrstufige Pipeline & Anti-Truncation',
-    sec2Body: 'Jeder Tiefenscan in `v3.4.3` durchläuft eine überprüfbare Mehrstufen-Pipeline mit SQLite-Checkpoints (`scan_checkpoints`):',
+    sec2Body: 'Jeder Tiefenscan in `v3.4.4` durchläuft eine überprüfbare Mehrstufen-Pipeline mit SQLite-Checkpoints (`scan_checkpoints`):',
     sec3Title: '3. Architektur- & Verifikationsmatrix',
     sec4Title: '4. Installation & Plattform-Deployment',
     sec5Title: '5. Calm 2-Spalten-Cockpit, 20 Themes & 9 Sprachen',
@@ -314,9 +314,9 @@ export const LOCALES = {
     subTagline:
       '滑窗全文分片（彻底消除 10k/30 截断）· 多阶段探索 + 预留预算独立核验 · 统一 test-suite 模式 + 运行时闭环 + PR 保障凭据 · 36 种 Tree-sitter WASM · 20 款主题 · SLSA + VirusTotal',
     heroQuickLinks: ['下载桌面端应用', '交互式审计报告样例', '官方文档 Wiki', 'GitHub 应用', '隐私政策', '使用条款', 'GitHub 点赞'],
-    whatsNewTitle: 'CodePulse `v3.4.3` 全新发布 — 跨层策略验证、PGlite 回放与企业级工作台',
+    whatsNewTitle: 'CodePulse `v3.4.4` 全新发布 — 跨层策略验证、PGlite 回放与企业级工作台',
     whatsNewLead:
-      '**CodePulse `v3.4.3`** 新增跨层策略/契约/RoPA 审计、`@electric-sql/pglite` SQL 迁移回放、隔离工作树漏洞实证、Ed25519 离线签名许可、63 个 MCP 工具与 LSP，以及 9 种语言体验升级：',
+      '**CodePulse `v3.4.4`** 新增跨层策略/契约/RoPA 审计、`@electric-sql/pglite` SQL 迁移回放、隔离工作树漏洞实证、Ed25519 离线签名许可、63 个 MCP 工具与 LSP，以及 9 种语言体验升级：',
     whatsNewItems: [
       ['零截断多阶段深度引擎', '采用 `250` 行重叠滑窗分片（`20` 行重叠、`[Lnnn]` 行号）、AST 工具多轮探索、预留预算独立核验、同源变体追踪与 SQLite `scan_checkpoints` 断点续扫。'],
       ['跨层策略审计、PGlite 回放与扩展安全引擎', '核验 RBAC 策略、OpenAPI/GraphQL 变更及 GDPR RoPA，在 WASM PGlite 中回放 PostgreSQL/Supabase 迁移，支持 `EXPLOITED -> BLOCKED` 工作树验证，覆盖 SQL/RLS、污点、LLM Top 10、FinOps 与 CI/CD。'],
@@ -344,9 +344,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. 为什么选择 CodePulse？与 60 秒快速上手',
     sec1Body:
-      '大多数 AI 代码审查工具会在 `10,000` 字符处静默截断代码，把源码上传至第三方云中转，并且缺乏 AST 调用链与影响半径感知。\n\n**CodePulse `v3.4.3`** 完全运行在本地设备或自建服务器中：借助 **Tree-sitter WASM + PGlite + PageRank** 构建精确依赖图，由 **Zero-Leak 隐私防火墙**实时脱敏，经 Z3 SMT 与独立核验实证并生成可核验的 **PR 保障凭据**。',
+      '大多数 AI 代码审查工具会在 `10,000` 字符处静默截断代码，把源码上传至第三方云中转，并且缺乏 AST 调用链与影响半径感知。\n\n**CodePulse `v3.4.4`** 完全运行在本地设备或自建服务器中：借助 **Tree-sitter WASM + PGlite + PageRank** 构建精确依赖图，由 **Zero-Leak 隐私防火墙**实时脱敏，经 Z3 SMT 与独立核验实证并生成可核验的 **PR 保障凭据**。',
     sec2Title: '2. 多阶段深度流水线与零截断保障',
-    sec2Body: '`v3.4.3` 的每一次深度审计均执行多阶段可恢复流水线，并通过 SQLite `scan_checkpoints` 记录分片状态：',
+    sec2Body: '`v3.4.4` 的每一次深度审计均执行多阶段可恢复流水线，并通过 SQLite `scan_checkpoints` 记录分片状态：',
     sec3Title: '3. 核心架构与多层验证矩阵',
     sec4Title: '4. 多平台安装与部署指南',
     sec5Title: '5. 极简双栏工作台、20 款主题与 9 种语言',
@@ -375,9 +375,9 @@ export const LOCALES = {
     subTagline:
       '重複行ウィンドウ分割（10k/30件上限撤廃）· 探索 + 予約予算独立検証 · 統合 test-suite モード + ランタイム検証 + PR保証レシート · 36 Tree-sitter WASM · 20テーマ · SLSA + VirusTotal',
     heroQuickLinks: ['デスクトップ版ダウンロード', 'サンプル監査レポート', 'ドキュメントWiki', 'GitHub App', 'プライバシーポリシー', '利用規約', 'GitHubでスター'],
-    whatsNewTitle: 'CodePulse `v3.4.3` の新機能 — クロスレイヤー検証・PGlite リプレイ・Team Cockpit',
+    whatsNewTitle: 'CodePulse `v3.4.4` の新機能 — クロスレイヤー検証・PGlite リプレイ・Team Cockpit',
     whatsNewLead:
-      '**CodePulse `v3.4.3`** はクロスレイヤー規約/契約/RoPA検証、`@electric-sql/pglite` マイグレーションリプレイ、ワークツリー実証、Ed25519 オフライン署名、63 MCP ツール + LSP を 9 言語で提供します：',
+      '**CodePulse `v3.4.4`** はクロスレイヤー規約/契約/RoPA検証、`@electric-sql/pglite` マイグレーションリプレイ、ワークツリー実証、Ed25519 オフライン署名、63 MCP ツール + LSP を 9 言語で提供します：',
     whatsNewItems: [
       ['切り捨てゼロの多段階ディープエンジン', '`250` 行オーバーラップ（`20` 行重複、`[Lnnn]` 正確行ラベル）、AST ツール連携探索、独立検証専用予算枠、類似バグハンター、SQLite `scan_checkpoints` 再開を実装。'],
       ['クロスレイヤー監査・PGlite リプレイ・専門スキャナー群', 'RBAC ポリシー・OpenAPI/GraphQL 差分・GDPR RoPA を突合し、WASM PGlite 上で PostgreSQL/Supabase マイグレーションを検証。SQL/RLS・テイント・LLM Top 10・FinOps・CI/CD まで網羅。'],
@@ -405,9 +405,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. なぜ CodePulse か？ & 60秒クイックスタート',
     sec1Body:
-      '多くの AI コードレビューツールは `10,000` 文字でファイルを静かに切り捨て、ソースコードを外部クラウドに送信し、AST コールグラフを持ちません。\n\n**CodePulse `v3.4.3`** はローカル環境またはセルフホストサーバーで完結し、**Tree-sitter WASM + PGlite + PageRank** 依存グラフを構築し、**Zero-Leak Privacy Firewall** で秘匿情報を保護しながら、Z3 SMT と独立検証・差分テスト・SHA-256 **PR 保証レシート**まで一気通貫で提供します。',
+      '多くの AI コードレビューツールは `10,000` 文字でファイルを静かに切り捨て、ソースコードを外部クラウドに送信し、AST コールグラフを持ちません。\n\n**CodePulse `v3.4.4`** はローカル環境またはセルフホストサーバーで完結し、**Tree-sitter WASM + PGlite + PageRank** 依存グラフを構築し、**Zero-Leak Privacy Firewall** で秘匿情報を保護しながら、Z3 SMT と独立検証・差分テスト・SHA-256 **PR 保証レシート**まで一気通貫で提供します。',
     sec2Title: '2. 多段階ディープパイプラインと非切り捨て保証',
-    sec2Body: '`v3.4.3` のディープスキャンは SQLite チェックポイント（`scan_checkpoints`）対応の多段階検証パイプラインで動作します：',
+    sec2Body: '`v3.4.4` のディープスキャンは SQLite チェックポイント（`scan_checkpoints`）対応の多段階検証パイプラインで動作します：',
     sec3Title: '3. コアアーキテクチャと多層検証マトリクス',
     sec4Title: '4. インストール・マルチプラットフォーム展開',
     sec5Title: '5. 2カラム Calm Cockpit・20テーマ・9言語',
@@ -436,9 +436,9 @@ export const LOCALES = {
     subTagline:
       'Fatiamento Completo Sem Limites 10k/30 · Descoberta + Verificador Independente Reservado · Modo test-suite + Loop Runtime + Recibo PR · 36 Gramáticas Tree-sitter WASM · 20 Temas · SLSA + VirusTotal',
     heroQuickLinks: ['Baixar App Desktop', 'Relatório Exemplo Interativo', 'Wiki de Documentação', 'App GitHub', 'Privacidade', 'Termos de Uso', 'Estrela no GitHub'],
-    whatsNewTitle: 'Novidades no CodePulse `v3.4.3` — Verificação Cross-Layer, PGlite e Cockpit Empresarial',
+    whatsNewTitle: 'Novidades no CodePulse `v3.4.4` — Verificação Cross-Layer, PGlite e Cockpit Empresarial',
     whatsNewLead:
-      '**CodePulse `v3.4.3`** traz o oráculo Cross-Layer de políticas/contratos/RoPA, replay SQL no `@electric-sql/pglite`, prova de exploits em worktree, licenças offline Ed25519 e 63 ferramentas MCP + LSP em 9 idiomas:',
+      '**CodePulse `v3.4.4`** traz o oráculo Cross-Layer de políticas/contratos/RoPA, replay SQL no `@electric-sql/pglite`, prova de exploits em worktree, licenças offline Ed25519 e 63 ferramentas MCP + LSP em 9 idiomas:',
     whatsNewItems: [
       ['Motor Profundo Multi-Fases Sem Truncamento', 'Janelas sobrepostas (`250` linhas, `20` de sobreposição, âncoras `[Lnnn]`), descoberta com ferramentas AST, verificador independente com orçamento reservado, Caçador de Variantes e checkpoints SQLite `scan_checkpoints`.'],
       ['Oráculo de Políticas, Replay PGlite & Motores de Pontos Cegos', 'Valida políticas RBAC, diffs OpenAPI/GraphQL e RoPA GDPR, executa migrações PostgreSQL/Supabase no PGlite WASM, prova exploits (`EXPLOITED -> BLOCKED`) e audita SQL/RLS, Taint, LLM Top 10, FinOps e CI/CD.'],
@@ -466,9 +466,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. Por que CodePulse? & Início Rápido em 60s',
     sec1Body:
-      'A maioria dos revisores com IA corta arquivos grandes em `10.000` caracteres, envia código para servidores intermediários e não possui grafo de chamadas AST.\n\nO **CodePulse `v3.4.3`** roda localmente no seu computador ou servidor privado, constrói um grafo determinístico **Tree-sitter WASM + PGlite + PageRank**, mascara segredos via **Privacy Firewall**, valida vulnerabilidades com Z3 SMT e verificador independente e gera **Recibos de Garantia PR** verificáveis.',
+      'A maioria dos revisores com IA corta arquivos grandes em `10.000` caracteres, envia código para servidores intermediários e não possui grafo de chamadas AST.\n\nO **CodePulse `v3.4.4`** roda localmente no seu computador ou servidor privado, constrói um grafo determinístico **Tree-sitter WASM + PGlite + PageRank**, mascara segredos via **Privacy Firewall**, valida vulnerabilidades com Z3 SMT e verificador independente e gera **Recibos de Garantia PR** verificáveis.',
     sec2Title: '2. Arquitetura Multi-Fases & Zero Truncamento',
-    sec2Body: 'Cada auditoria profunda na `v3.4.3` executa um pipeline resiliente com checkpoints SQLite (`scan_checkpoints`):',
+    sec2Body: 'Cada auditoria profunda na `v3.4.4` executa um pipeline resiliente com checkpoints SQLite (`scan_checkpoints`):',
     sec3Title: '3. Matriz de Arquitetura & Verificação',
     sec4Title: '4. Instalação & Implantação Multiplataforma',
     sec5Title: '5. Cockpit Calm 2 Colunas, 20 Temas & 9 Idiomas',
@@ -497,9 +497,9 @@ export const LOCALES = {
     subTagline:
       '10k/30 제한 없는 중첩 윈도우 청킹 · 탐색 + 예약 예산 독립 검증 · 통합 test-suite 모드 + 런타임 루프 + PR 보증 영수증 · 36 Tree-sitter WASM · 20 테마 · SLSA + VirusTotal',
     heroQuickLinks: ['데스크톱 앱 다운로드', '대화형 샘플 감사 보고서', '문서 위키', 'GitHub 앱', '개인정보 처리방침', '이용약관', 'GitHub 스타'],
-    whatsNewTitle: 'CodePulse `v3.4.3` 새로운 기능 — 크로스 레이어 검증, PGlite 리플레이 및 팀 콕핏',
+    whatsNewTitle: 'CodePulse `v3.4.4` 새로운 기능 — 크로스 레이어 검증, PGlite 리플레이 및 팀 콕핏',
     whatsNewLead:
-      '**CodePulse `v3.4.3`**은 정책/OpenAPI/GraphQL/RoPA 크로스 레이어 오라클, `@electric-sql/pglite` SQL 마이그레이션 리플레이, 워크트리 익스플로잇 실증, Ed25519 오프라인 라이선스 및 63개 MCP 도구 + LSP를 9개 언어로 제공합니다:',
+      '**CodePulse `v3.4.4`**은 정책/OpenAPI/GraphQL/RoPA 크로스 레이어 오라클, `@electric-sql/pglite` SQL 마이그레이션 리플레이, 워크트리 익스플로잇 실증, Ed25519 오프라인 라이선스 및 63개 MCP 도구 + LSP를 9개 언어로 제공합니다:',
     whatsNewItems: [
       ['잘림 없는 다단계 심층 엔진', '`250`줄 중첩 윈도우 청킹(`20`줄 겹침, `[Lnnn]` 정확한 줄 번호), AST 도구 기반 탐색, 전용 예약 예산 독립 검증기, 변종 버그 헌터, SQLite `scan_checkpoints` 이어하기를 지원합니다.'],
       ['크로스 레이어 오라클, PGlite 리플레이 및 확장 보안 엔진', 'RBAC 정책, OpenAPI/GraphQL Diff 및 GDPR RoPA를 대조하고, WASM PGlite에서 PostgreSQL/Supabase 마이그레이션을 리플레이하며, SQL/RLS, Taint, LLM Top 10, FinOps, CI/CD를 진단합니다.'],
@@ -527,9 +527,9 @@ export const LOCALES = {
     ],
     sec1Title: '1. 왜 CodePulse 인가? & 60초 빠른 시작',
     sec1Body:
-      '대부분의 AI 코드 리뷰 도구는 대용량 파일을 `10,000`자에서 조용히 자르고, 소스를 외부 클라우드로 전송하며, AST 호출 그래프가 부족합니다.\n\n**CodePulse `v3.4.3`**은 로컬 PC 또는 자체 서버에서 완전히 독립 실행되며 **Tree-sitter WASM + PGlite + PageRank** 그래프를 구축하고 **Zero-Leak Privacy Firewall**로 시크릿을 보호한 뒤 Z3 SMT 및 독립 검증과 **PR 보증 영수증**을 생성합니다.',
+      '대부분의 AI 코드 리뷰 도구는 대용량 파일을 `10,000`자에서 조용히 자르고, 소스를 외부 클라우드로 전송하며, AST 호출 그래프가 부족합니다.\n\n**CodePulse `v3.4.4`**은 로컬 PC 또는 자체 서버에서 완전히 독립 실행되며 **Tree-sitter WASM + PGlite + PageRank** 그래프를 구축하고 **Zero-Leak Privacy Firewall**로 시크릿을 보호한 뒤 Z3 SMT 및 독립 검증과 **PR 보증 영수증**을 생성합니다.',
     sec2Title: '2. 다단계 심층 파이프라인과 비절단 보장',
-    sec2Body: '`v3.4.3`의 모든 심층 스캔은 SQLite 체크포인트(`scan_checkpoints`)를 기반으로 중단 없는 다단계 파이프라인을 수행합니다:',
+    sec2Body: '`v3.4.4`의 모든 심층 스캔은 SQLite 체크포인트(`scan_checkpoints`)를 기반으로 중단 없는 다단계 파이프라인을 수행합니다:',
     sec3Title: '3. 핵심 아키텍처 및 다계층 검증 매트릭스',
     sec4Title: '4. 크로스 플랫폼 설치 및 배포',
     sec5Title: '5. 2컬럼 Calm Cockpit, 20개 테마 & 9개 언어',

@@ -27,14 +27,7 @@ import {
   computeWeightedPageRank,
   createPreFixSnapshot,
   detectArchitectureLayerViolations,
-  PROVIDER_REGISTRY,
-  discoverModels,
-  discoverProviderModels,
   estimateScanBudget,
-  getRegisteredProvidersSorted,
-  resolveCanonicalProviderId,
-  resolveProviderDescriptor,
-  searchProvidersAndModels,
   estimateScanPreFlight,
   explainFindingLikeImNew,
   fetchOfficialCveRecord,
@@ -134,7 +127,7 @@ import {
 } from '@codepulse-oss/mcp';
 import { safeResolveInside } from '@codepulse-oss/core';
 
-import { getProviderKeyEnv, maskSecretTail, type DesktopPreferences, type WebServerContext } from './context.js';
+import { AI_PROVIDER_KEY_ENV, maskSecretTail, type DesktopPreferences, type WebServerContext } from './context.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -641,7 +634,7 @@ export function registerSettingsVaultRoutes(
       await persistSecretsRecord({
         CODEPULSE_AI_PROVIDER: activeProvider,
         CODEPULSE_AI_API_KEY: trimmedKey,
-        [getProviderKeyEnv(activeProvider)]: trimmedKey
+        [AI_PROVIDER_KEY_ENV[activeProvider] ?? 'CODEPULSE_AI_API_KEY']: trimmedKey
       }).catch(() => undefined);
     }
     return {
@@ -702,18 +695,8 @@ export function registerSettingsVaultRoutes(
 
     if (body.apiKey && body.apiKey.trim()) {
       const trimmedKey = body.apiKey.trim();
-      const targetEnv = getProviderKeyEnv(activeProvider);
-      envUpdates[targetEnv] = trimmedKey;
+      envUpdates[AI_PROVIDER_KEY_ENV[activeProvider] ?? 'CODEPULSE_AI_API_KEY'] = trimmedKey;
       envUpdates.CODEPULSE_AI_API_KEY = trimmedKey;
-    } else if (body.provider) {
-      const prevProvider = db.getSetting<string>('ai.provider', '');
-      const targetEnv = getProviderKeyEnv(activeProvider);
-      const existingForTarget = targetEnv !== 'CODEPULSE_AI_API_KEY' ? process.env[targetEnv] : undefined;
-      if (existingForTarget && existingForTarget.trim()) {
-        envUpdates.CODEPULSE_AI_API_KEY = existingForTarget.trim();
-      } else if (resolveCanonicalProviderId(prevProvider || '') !== resolveCanonicalProviderId(activeProvider) || activeProvider === 'pollinations-free') {
-        envUpdates.CODEPULSE_AI_API_KEY = '';
-      }
     }
 
     if (body.githubToken && body.githubToken.trim()) {
@@ -871,11 +854,7 @@ export function registerSettingsVaultRoutes(
       secretUpdates.CODEPULSE_AI_MODEL = nextRecord.model;
       if (secretUpdates[`${prefix}_KEY`]) {
         secretUpdates.CODEPULSE_AI_API_KEY = secretUpdates[`${prefix}_KEY`];
-        secretUpdates[getProviderKeyEnv(nextRecord.provider)] = secretUpdates[`${prefix}_KEY`];
-      } else {
-        const targetEnv = getProviderKeyEnv(nextRecord.provider);
-        const existingForTarget = targetEnv !== 'CODEPULSE_AI_API_KEY' ? process.env[targetEnv] : undefined;
-        secretUpdates.CODEPULSE_AI_API_KEY = existingForTarget?.trim() || '';
+        secretUpdates[AI_PROVIDER_KEY_ENV[nextRecord.provider] ?? 'CODEPULSE_AI_API_KEY'] = secretUpdates[`${prefix}_KEY`];
       }
     }
 
@@ -903,15 +882,11 @@ export function registerSettingsVaultRoutes(
 
     const prefix = profileEnvPrefix(target.id);
     const savedKey = process.env[`${prefix}_KEY`];
-    const providerKeyEnv = getProviderKeyEnv(target.provider);
-    const fallbackProviderKey = providerKeyEnv !== 'CODEPULSE_AI_API_KEY' ? process.env[providerKeyEnv] : undefined;
-    const effectiveKey = savedKey?.trim() || fallbackProviderKey?.trim() || '';
     const updates: Record<string, string | undefined> = {
       CODEPULSE_AI_PROVIDER: target.provider,
       CODEPULSE_AI_MODEL: target.model,
-      CODEPULSE_AI_BASE_URL: target.baseUrl ?? '',
-      CODEPULSE_AI_API_KEY: effectiveKey,
-      ...(effectiveKey && providerKeyEnv !== 'CODEPULSE_AI_API_KEY' ? { [providerKeyEnv]: effectiveKey } : {})
+      ...(target.baseUrl ? { CODEPULSE_AI_BASE_URL: target.baseUrl } : {}),
+      ...(savedKey ? { CODEPULSE_AI_API_KEY: savedKey, [AI_PROVIDER_KEY_ENV[target.provider]]: savedKey } : {})
     };
     await persistSecretsRecord(updates);
 
@@ -941,8 +916,9 @@ export function registerSettingsVaultRoutes(
       if (fallbackProf) {
         const fbPrefix = profileEnvPrefix(fallbackProf.id);
         const fbKey = process.env[`${fbPrefix}_KEY`]?.trim() || '';
-        const fbEnvName = getProviderKeyEnv(fallbackProf.provider);
-        const envFallback = fbEnvName !== 'CODEPULSE_AI_API_KEY' ? process.env[fbEnvName]?.trim() || '' : '';
+        const fbEnvName = AI_PROVIDER_KEY_ENV[fallbackProf.provider] ?? 'CODEPULSE_AI_API_KEY';
+        const fbProviderKey = fbEnvName !== 'CODEPULSE_AI_API_KEY' ? process.env[fbEnvName]?.trim() || '' : '';
+        const effectiveFbKey = fbKey || fbProviderKey;
         db.setSetting('ai.provider', fallbackProf.provider);
         db.setSetting('ai.model', fallbackProf.model);
         db.setSetting('ai.baseUrl', fallbackProf.baseUrl ?? '');
@@ -950,7 +926,7 @@ export function registerSettingsVaultRoutes(
           CODEPULSE_AI_PROVIDER: fallbackProf.provider,
           CODEPULSE_AI_MODEL: fallbackProf.model,
           CODEPULSE_AI_BASE_URL: fallbackProf.baseUrl ?? '',
-          CODEPULSE_AI_API_KEY: fbKey || envFallback
+          CODEPULSE_AI_API_KEY: effectiveFbKey
         }).catch(() => undefined);
       } else {
         db.setSetting('ai.provider', 'pollinations-free');
@@ -971,138 +947,8 @@ export function registerSettingsVaultRoutes(
     };
   });
 
-  function collectConfiguredProviderCredentials(): {
-    apiKeys: Record<string, string | undefined>;
-    baseUrls: Record<string, string | undefined>;
-  } {
-    const apiKeys: Record<string, string | undefined> = {};
-    const baseUrls: Record<string, string | undefined> = {};
-    for (const p of PROVIDER_REGISTRY) {
-      const envVal = process.env[p.envKeyName]?.trim();
-      if (envVal && envVal !== 'local') {
-        apiKeys[p.id] = envVal;
-      }
-    }
-    const profiles = db.getSetting<AiProfileRecord[]>('ai.profiles', []) ?? [];
-    for (const prof of profiles) {
-      const canonical = resolveCanonicalProviderId(prof.provider);
-      const profKey = process.env[`${profileEnvPrefix(prof.id)}_KEY`]?.trim();
-      if (profKey && profKey !== 'local' && !apiKeys[canonical]) {
-        apiKeys[canonical] = profKey;
-      }
-      if (prof.baseUrl?.trim() && !baseUrls[canonical]) {
-        baseUrls[canonical] = prof.baseUrl.trim();
-      }
-    }
-    const activeProv = db.getSetting<string>('ai.provider', '');
-    if (activeProv) {
-      const canonicalActive = resolveCanonicalProviderId(activeProv);
-      const activeKey = process.env.CODEPULSE_AI_API_KEY?.trim();
-      if (activeKey && activeKey !== 'local' && !apiKeys[canonicalActive]) {
-        apiKeys[canonicalActive] = activeKey;
-      }
-      const activeBase = db.getSetting<string>('ai.baseUrl', '')?.trim();
-      if (activeBase && !baseUrls[canonicalActive]) {
-        baseUrls[canonicalActive] = activeBase;
-      }
-    }
-    return { apiKeys, baseUrls };
-  }
-
   app.get('/api/settings/models', async () => {
-    const creds = collectConfiguredProviderCredentials();
-    const catalog = await discoverModels({
-      apiKeys: creds.apiKeys,
-      baseUrls: creds.baseUrls,
-      cacheOnly: true,
-      airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
-      fetchImpl: options.fetchImpl
-    }).catch(() => null);
-    const merged: Record<string, string[]> = { ...CURATED_AI_MODELS };
-    if (catalog) {
-      const grouped = new Map<string, string[]>();
-      for (const m of catalog.allModels) {
-        if (!grouped.has(m.providerId)) grouped.set(m.providerId, []);
-        const list = grouped.get(m.providerId)!;
-        if (!list.includes(m.id)) list.push(m.id);
-      }
-      for (const [pid, list] of grouped.entries()) {
-        merged[pid] = list;
-        if (pid === 'open_router') merged.openrouter = list;
-        if (pid === 'github_models') merged['github-models'] = list;
-        if (pid === 'openai_custom') merged['openai-compatible'] = list;
-      }
-    }
-    return {
-      models: merged,
-      providers: getRegisteredProvidersSorted()
-    };
-  });
-
-  app.get('/api/ai/catalog', async (request) => {
-    const qObj = (request.query ?? {}) as {
-      refresh?: string;
-      q?: string;
-      provider?: string;
-      freeOnly?: string;
-    };
-    const refresh = qObj.refresh === '1' || qObj.refresh === 'true';
-    const freeOnly = qObj.freeOnly === '1' || qObj.freeOnly === 'true';
-    const creds = collectConfiguredProviderCredentials();
-    const catalog = await discoverModels({
-      apiKeys: creds.apiKeys,
-      baseUrls: creds.baseUrls,
-      refresh,
-      airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
-      fetchImpl: options.fetchImpl
-    });
-    const filtered = searchProvidersAndModels(catalog, qObj.q ?? '', {
-      providerId: qObj.provider || undefined,
-      freeOnly
-    });
-    return {
-      providers: filtered.providers,
-      freeModels: filtered.freeModels,
-      paidModels: filtered.paidModels,
-      totalModels: filtered.allModels.length,
-      freeCount: filtered.freeModels.length,
-      paidCount: filtered.paidModels.length,
-      liveProviders: catalog.liveProviders ?? [],
-      fallbackProviders: catalog.fallbackProviders ?? [],
-      cacheUpdatedAt: catalog.cacheUpdatedAt,
-      fromCache: catalog.fromCache
-    };
-  });
-
-  app.post('/api/ai/providers/models', async (request, reply) => {
-    const body = (request.body ?? {}) as {
-      provider?: string;
-      apiKey?: string;
-      baseUrl?: string;
-    };
-    const rawProv = String(body.provider ?? '').trim();
-    if (!rawProv) return reply.code(400).send({ ok: false, error: 'Provider id is required.' });
-    const desc = resolveProviderDescriptor(rawProv);
-    const canonical = desc?.id ?? rawProv;
-    const creds = collectConfiguredProviderCredentials();
-    const apiKey = body.apiKey?.trim() || creds.apiKeys[canonical] || undefined;
-    const baseUrl = body.baseUrl?.trim() || creds.baseUrls[canonical] || undefined;
-    const res = await discoverProviderModels(canonical, {
-      apiKey,
-      baseUrl,
-      airGapMode: Boolean(db.getSetting<boolean>('network.airGapMode', false)),
-      fetchImpl: options.fetchImpl
-    });
-    return {
-      ok: res.ok,
-      provider: res.providerId,
-      providerName: res.providerName,
-      source: res.source,
-      models: res.models.map((m) => m.id),
-      freeModels: res.freeModels,
-      paidModels: res.paidModels,
-      ...(res.error ? { error: res.error } : {})
-    };
+    return { models: CURATED_AI_MODELS };
   });
 
   app.post('/api/settings/test-ai', async (request) => {

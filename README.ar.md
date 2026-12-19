@@ -2,7 +2,7 @@
 
 <img src="./docs/logo.svg" width="92" alt="CodePulse Logo" />
 
-<h1>CodePulse <code>v3.4.3</code></h1>
+<h1>CodePulse <code>v3.4.4</code></h1>
 
 <p><strong>محرك الفحص العميق متعدد المراحل · 63 أداة MCP + خادم LSP · 9 لغات كاملة · محاكاة PGlite لترحيلات SQL · مدقق السياسات والعقود وRoPA · إثبات الثغرات في worktree · خزينة 89 مزوداً + Pollinations.ai المجاني · استوديو SEO/GEO وPassive DAST</strong></p>
 <p>تقطيع كامل للملفات بنوافذ سطور متداخلة (بلا حد 10k أو 30 نتيجة) · اكتشاف ثنائي + تحقق مستقل مضمون الميزانية · وضع test-suite الموحد + إيصال ضمان PR · 36 محلل Tree-sitter WASM · 20 ثيم مصمم · إصدارات SLSA + VirusTotal</p>
@@ -34,14 +34,14 @@
   <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/badge/Windows-NSIS%20%7C%20Portable-0078D6?logo=windows&logoColor=white" alt="Windows" /></a>
   <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/badge/macOS-arm64%20%7C%20x64%20DMG-000000?logo=apple&logoColor=white" alt="macOS" /></a>
   <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/badge/Linux-AppImage%20%7C%20deb%20%7C%20rpm-FCC624?logo=linux&logoColor=black" alt="Linux" /></a>
-  <a href="./extensions/vscode-codepulse"><img src="https://img.shields.io/badge/VS%20Code%20%2F%20Cursor-Extension%203.4.3-007ACC?logo=visualstudiocode&logoColor=white" alt="VS Code Extension" /></a>
+  <a href="./extensions/vscode-codepulse"><img src="https://img.shields.io/badge/VS%20Code%20%2F%20Cursor-Extension%203.4.4-007ACC?logo=visualstudiocode&logoColor=white" alt="VS Code Extension" /></a>
   <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP-63%20Tools%20(Stdio%20%2B%20HTTP)-0ea5e9" alt="63 MCP Tools" /></a>
   <img src="https://img.shields.io/badge/9%20Languages-EN%20%7C%20AR%20%7C%20ES%20%7C%20FR%20%7C%20DE%20%7C%20ZH%20%7C%20JA%20%7C%20PT%20%7C%20KO-7c3aed" alt="9 Languages" />
 </p>
 <p>
   <img src="https://img.shields.io/badge/Node-%3E%3D22.0.0-339933?logo=nodedotjs&logoColor=white" alt="Node >=22" />
   <a href="./benchmarks/run-real-world-bench.ts"><img src="https://img.shields.io/badge/Real--World%20Bench-97.7%25%20F1-10b981" alt="Real-World Corpus Benchmark 97.7% F1" /></a>
-  <a href="https://www.virustotal.com/gui/file/2a6c622edfc1dc991f5aecd850da3a92559784866ed8b93bd1be0b458e529f7d"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/codepulse-oss/CodePulse/main/docs/badges/virustotal.json" alt="VirusTotal Windows Verification" /></a>
+  <a href="https://github.com/codepulse-oss/CodePulse/releases/latest"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/codepulse-oss/CodePulse/main/docs/badges/virustotal.json" alt="VirusTotal Windows Verification" /></a>
   <a href="./docs/RELEASE_SIGNING.md"><img src="https://img.shields.io/badge/SLSA-Build%20Provenance-16a34a?logo=github&logoColor=white" alt="SLSA Build Provenance" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <a href="./templates/LICENSE"><img src="https://img.shields.io/badge/SDK%20%26%20Templates-MIT-10b981.svg" alt="SDK & Templates: MIT" /></a>
@@ -57,15 +57,15 @@
   <a href="https://codepulse-oss.github.io/CodePulse/"><strong>Live Site</strong></a>
 </p>
 <br />
-<img src="./docs/demo.gif" width="92%" alt="CodePulse v3.4.3 Live Walkthrough" />
+<img src="./docs/demo.gif" width="92%" alt="CodePulse v3.4.4 Live Walkthrough" />
 <p><em>جولة حية في Cockpit: الإعداد الموجه -> مقارنة Split Diff -> رسوم ECharts -> SEO/GEO وPassive DAST -> الطرفية التفاعلية -> ثيم Sakura Pink -> سجل المساهمين</em> · <a href="./docs/sample-report/index.html"><strong>افتح نموذج التقرير التفاعلي الحي (docs/sample-report/index.html)</strong></a></p>
 </div>
 
 ---
 
-## ما الجديد في CodePulse `v3.4.3` — التحقق العابر للطبقات، محاكاة PGlite، وواجهة الاستوديو المطورة
+## ما الجديد في CodePulse `v3.4.4` — التحقق العابر للطبقات، محاكاة PGlite، وواجهة الاستوديو المطورة
 
-يقدم إصدار **`CodePulse v3.4.3`** التحقق العابر للطبقات (السياسات وعقود OpenAPI/GraphQL وسجل RoPA)، ومحاكاة ترحيلات SQL عبر `@electric-sql/pglite`، وإثبات الثغرات عملياً، والتراخيص الموقعة بـ Ed25519، و63 أداة MCP مع خادم LSP:
+يقدم إصدار **`CodePulse v3.4.4`** التحقق العابر للطبقات (السياسات وعقود OpenAPI/GraphQL وسجل RoPA)، ومحاكاة ترحيلات SQL عبر `@electric-sql/pglite`، وإثبات الثغرات عملياً، والتراخيص الموقعة بـ Ed25519، و63 أداة MCP مع خادم LSP:
 
 1. **Universal 89-Provider Registry, Live Model Discovery & Dedicated Free Models Section:**
    Replaces small provider lists with 89 built-in adapters (`openai-compatible`, `anthropic-compatible`, `gemini-native`, `bedrock`, `ollama-native`), concurrent `/models` discovery with 12h caching, strict `A -> Z` sorting, instant fuzzy search, separated Free Models catalog, and smart HTTP `401`/`402`/`403`/`429`/`503` failover.
@@ -106,7 +106,7 @@
 
 ## 1. لماذا CodePulse؟ والبداية السريعة في 60 ثانية
 
-تقتطع معظم أدوات المراجعة الذكية أول 8–10 ملفات فقط أو تقص الملفات الكبيرة عند `10,000` حرف، وترسل شيفرتك المصدرية إلى خوادم سحابية وسيطة دون فهم رسم التبعيات (AST Graph). على النقيض تماماً، يعمل **CodePulse `v3.4.3`** محلياً بالكامل على جهازك أو خادمك الخاص، ويبني رسماً حتمياً عبر **Tree-sitter WASM + PGlite + PageRank**، ويحجب الأسرار خلف **جدار الخصوصية المحلي**، ويتحقق من كل ثغرة عبر وكيل مستقل وإثباتات Z3 SMT، ويصدر **إيصالات ضمان PR** مشفرة.
+تقتطع معظم أدوات المراجعة الذكية أول 8–10 ملفات فقط أو تقص الملفات الكبيرة عند `10,000` حرف، وترسل شيفرتك المصدرية إلى خوادم سحابية وسيطة دون فهم رسم التبعيات (AST Graph). على النقيض تماماً، يعمل **CodePulse `v3.4.4`** محلياً بالكامل على جهازك أو خادمك الخاص، ويبني رسماً حتمياً عبر **Tree-sitter WASM + PGlite + PageRank**، ويحجب الأسرار خلف **جدار الخصوصية المحلي**، ويتحقق من كل ثغرة عبر وكيل مستقل وإثباتات Z3 SMT، ويصدر **إيصالات ضمان PR** مشفرة.
 
 ```bash
 # 1. Initialize .codepulse.yml, GitHub SARIF gate, signed baseline & staged git hook
@@ -127,10 +127,11 @@ npx -y @codepulse-oss/cli@3 verify-runtime --url http://127.0.0.1:4310
 npx -y @codepulse-oss/cli@3 ui
 ```
 
-### Release Timeline (`v1.0.0` -> `v3.4.3`)
+### Release Timeline (`v1.0.0` -> `v3.4.4`)
 
 | Release | Key Engineering Milestones |
 | --- | --- |
+| `v3.4.4` | Restored the proven, lightweight `v3.4.1` 15-provider AI stack (`CURATED_AI_MODELS` & `AI_PROVIDER_KEY_ENV`) for rock-solid reliability, retained visible per-profile **Activate** / **Delete** cards with clean active-key reset, and kept all `v3.4.2`/`v3.4.3` security, SSRF buffering, Flight Recorder, and engine upgrades (`0` open CodeQL / Dependabot alerts) |
 | `v3.4.3` | Restored `openai` to canonical `api.openai.com/v1` (Codex moved to `openai_codex`), removed synthetic `Bearer local` auth on remote keyless providers, isolated keys across all 86+ providers via `getProviderKeyEnv()`, added key-fingerprinted live model auto-discovery (`POST /api/ai/providers/models` + Cockpit **Fetch Models** & auto-fetch on key paste), added transparent Pollinations -> keyless LLM7 fallback on upstream alias outage, and added visible per-profile **Activate** / **Delete** cards |
 | `v3.4.2` | **89-provider registry** with live model discovery, dedicated Free Models section & `A -> Z` search, **4-layer AppSec/AI harness** (`200+` secret rules, `122` SPA-safe passive Nuclei probes, `82` IaC rules, Adversarial Defense Counsel verifier + 2-primitive Attack-Chain promotion, scope-locked `codepulse pentest`, MCP poisoning & LLM red-team probes, `codepulse engines status` blocking `CVE-2026-33634`), **63 MCP tools**, smart build/minified skipping & canonical dedup + Executive Health Score, worker-forwarded **Flight Recorder `FlightAnomalyDetector`**, SHA-pinned CI workflows, **0 `npm audit` vulnerabilities**, & **97.7% F1** on 71-case real-world benchmark (`100.0% P` public CVE benchmark) |
 | `v3.4.1` | **0 vulnerabilities (`npm audit` & `npm audit --omit=dev`)**, **0 open CodeQL security alerts** (`parse5` SVG AST, `DOMParser` / linear tag parsing, DNS-pinned Passive DAST, strict `startsWith` containment, SHA-256 IDs, non-backtracking regex pre-screeners), unified Top-Layer `modal-manager.ts` eliminating 1st-click `#settingsBtn` & modal overlay freezes + OKLCH survival + non-blocking system confirm/prompt dialogs, Retina 2D Canvas per-theme ambient particle engines across all 20 themes (respecting user toggle over OS reduced-motion), and automated multi-OS Air-Gap ZIP release bundling |
@@ -154,7 +155,7 @@ npx -y @codepulse-oss/cli@3 ui
 
 يعمل CodePulse محلياً بالكامل عبر Electron وFastify وSQLite مع تقسيم الفحص العميق متعدد المراحل دون اقتطاع صامت للسياق.
 
-يمر كل فحص عميق في `v3.4.3` بخط أنابيب متعدد المراحل مع حفظ تقدم SQLite (`scan_checkpoints`) لاستئناف المستودعات الضخمة دون فقدان السياق:
+يمر كل فحص عميق في `v3.4.4` بخط أنابيب متعدد المراحل مع حفظ تقدم SQLite (`scan_checkpoints`) لاستئناف المستودعات الضخمة دون فقدان السياق:
 
 ```mermaid
 flowchart LR
@@ -193,7 +194,7 @@ flowchart LR
   IN --> IDX --> PIPE --> OUT
 ```
 
-| Mechanism | Legacy (`<=3.1.x`) | `v3.4.3` Multi-Pass Deep Engine | Source Module |
+| Mechanism | Legacy (`<=3.1.x`) | `v3.4.4` Multi-Pass Deep Engine | Source Module |
 | --- | --- | --- | --- |
 | File & diff chunking | `10,000`-char cutoff | Overlapping `250`-line (`20` overlap) line-anchored chunks — zero cutoff | `packages/core/src/review/pipeline-stages.ts` |
 | Pre-flight `Pollinations.ai` sizing | Occasional `HTTP 413` | Semantic slices separated from AI batches + `<= 11,000`B recursive bisection | `packages/core/src/ai/provider.ts` |
@@ -204,7 +205,7 @@ flowchart LR
 
 ## 3. مصفوفة المعمارية والتحقق متعددة الطبقات
 
-كيف يجمع CodePulse v3.4.3 بين التحليل الحتمي والتحقق الرسمي والتشغيل المعزول والحوكمة التشفيرية:
+كيف يجمع CodePulse v3.4.4 بين التحليل الحتمي والتحقق الرسمي والتشغيل المعزول والحوكمة التشفيرية:
 
 | Capability Layer | Implementation | Verification & Security Guarantee | Source Package |
 | --- | --- | --- | --- |
@@ -226,11 +227,11 @@ flowchart LR
 
 | Platform | Recommended Install Command / Artifact | Details |
 | --- | --- | --- |
-| **Zero-Install CLI / UI / MCP** | `npx -y @codepulse-oss/cli@3.4.3 ui` | Launches Cockpit + `/mcp` HTTP + local SQLite Vault |
-| **Windows (`x64`)** | `winget install CodePulse.CodePulse` or `scoop bucket add codepulse https://github.com/codepulse-oss/scoop-codepulse; scoop install codepulse/codepulse` | `CodePulse-Setup-3.4.3-x64.exe` (NSIS + Auto-Restart Updater) & `CodePulse-Portable-3.4.3-x64.exe` |
-| **macOS (`arm64` & `x64`)** | `brew tap codepulse-oss/codepulse && brew install --cask codepulse` | Signed/hashed `CodePulse-3.4.3-arm64.dmg` & `CodePulse-3.4.3-x64.dmg` |
-| **Linux (`x64`)** | `sudo apt install ./CodePulse-3.4.3-amd64.deb` / `.rpm` / `.AppImage` | AppStream `.metainfo.xml`, Snap & Arch `PKGBUILD` included |
-| **Docker (`USER node`)** | `docker run -d -p 4310:4310 -v codepulse-data:/data ghcr.io/codepulse-oss/codepulse:v3.4.3` | Multi-arch (`amd64`/`arm64`) non-root hardened image |
+| **Zero-Install CLI / UI / MCP** | `npx -y @codepulse-oss/cli@3.4.4 ui` | Launches Cockpit + `/mcp` HTTP + local SQLite Vault |
+| **Windows (`x64`)** | `winget install CodePulse.CodePulse` or `scoop bucket add codepulse https://github.com/codepulse-oss/scoop-codepulse; scoop install codepulse/codepulse` | `CodePulse-Setup-3.4.4-x64.exe` (NSIS + Auto-Restart Updater) & `CodePulse-Portable-3.4.4-x64.exe` |
+| **macOS (`arm64` & `x64`)** | `brew tap codepulse-oss/codepulse && brew install --cask codepulse` | Signed/hashed `CodePulse-3.4.4-arm64.dmg` & `CodePulse-3.4.4-x64.dmg` |
+| **Linux (`x64`)** | `sudo apt install ./CodePulse-3.4.4-amd64.deb` / `.rpm` / `.AppImage` | AppStream `.metainfo.xml`, Snap & Arch `PKGBUILD` included |
+| **Docker (`USER node`)** | `docker run -d -p 4310:4310 -v codepulse-data:/data ghcr.io/codepulse-oss/codepulse:v3.4.4` | Multi-arch (`amd64`/`arm64`) non-root hardened image |
 | **IDEs (VS Code / Cursor / JetBrains)** | `extensions/vscode-codepulse` (Open VSX) & `extensions/jetbrains-codepulse` | Inline SAST diagnostics & 1-click scan triggers |
 
 ---
@@ -353,7 +354,7 @@ flowchart LR
       "command": "npx",
       "args": [
         "-y",
-        "@codepulse-oss/cli@3.4.3",
+        "@codepulse-oss/cli@3.4.4",
         "mcp",
         "--stdio"
       ]
@@ -498,7 +499,7 @@ architecture:
 pr_review:
   auto_post_comments: false
   enable_pr_guarantee_receipt: true
-  attribution: "Reviewed by CodePulse v3.4.3"
+  attribution: "Reviewed by CodePulse v3.4.4"
 ```
 
 ```yaml
@@ -539,7 +540,7 @@ jobs:
         with:
           node-version: "22"
       - name: Run CodePulse Hybrid AST + SAST + SARIF
-        run: npx -y @codepulse-oss/cli@3.4.3 scan --target branch_diff --mode comprehensive --format sarif --out codepulse.sarif --fail-on-blocker
+        run: npx -y @codepulse-oss/cli@3.4.4 scan --target branch_diff --mode comprehensive --format sarif --out codepulse.sarif --fail-on-blocker
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload SARIF
@@ -555,8 +556,8 @@ codepulse_mr_audit:
   image: node:22-alpine
   stage: test
   script:
-    - npx -y @codepulse-oss/cli@3.4.3 scan --target branch_diff --mode security --fail-on-blocker
-    - npx -y @codepulse-oss/cli@3.4.3 retest
+    - npx -y @codepulse-oss/cli@3.4.4 scan --target branch_diff --mode security --fail-on-blocker
+    - npx -y @codepulse-oss/cli@3.4.4 retest
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 ```
@@ -565,7 +566,7 @@ codepulse_mr_audit:
 # Self-Hosted Docker Compose Workbench (compose.yml)
 services:
   codepulse:
-    image: ghcr.io/codepulse-oss/codepulse:v3.4.3
+    image: ghcr.io/codepulse-oss/codepulse:v3.4.4
     restart: unless-stopped
     ports:
       - "127.0.0.1:4310:4310"

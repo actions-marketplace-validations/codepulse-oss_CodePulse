@@ -1218,30 +1218,13 @@
             <div id="localModelsDetectBox" class="row-gap"></div>
           </div>
 
-          <div class="setting-section" id="universalModelBrowser">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <h4 class="setting-section-title" style="margin:0">Universal Provider &amp; Model Browser (A → Z)</h4>
-              <div style="display:flex;gap:6px;align-items:center">
-                <label class="toggle-pill" style="margin:0"><input type="checkbox" id="modelBrowserFreeOnly" onchange="renderModelBrowserUi()" /> <span>Free Only</span></label>
-                <button type="button" id="refreshModelCatalogBtn" class="btn btn-xs btn-secondary" onclick="refreshUniversalModelCatalogUi(this)">Refresh Live Catalog</button>
-              </div>
-            </div>
-            <div style="position:sticky;top:0;z-index:2;display:flex;gap:6px;margin-top:8px;background:var(--bg-elevated, var(--surface))">
-              <input type="search" id="modelBrowserSearch" placeholder="Search 80+ providers or models (e.g. free, local, vision, deepseek, qwen, groq)..." oninput="renderModelBrowserUi()" style="flex:1" />
-              <button type="button" class="btn btn-xs btn-ghost" onclick="clearModelBrowserSearchUi()" title="Clear search">Clear</button>
-            </div>
-            <div id="modelBrowserCounts" class="muted" style="font-size:11px;margin-top:6px">Loading provider catalog...</div>
-            <div id="modelBrowserFreeSection" style="margin-top:8px"></div>
-            <div id="modelBrowserPaidSection" style="margin-top:8px"></div>
-          </div>
-
           <div class="setting-section">
             <h4 class="setting-section-title">Model Configuration &amp; Credentials</h4>
             <label><span>Profile Name (Optional)</span>
               <input type="text" id="dialProfileName" placeholder="e.g. Work Gemini Pro, Free Pollinations, Local Qwen" />
             </label>
             <label><span data-i18n="lblAiProvider">AI Provider</span>
-              <select id="dialProvider" onchange="onProviderSelectionChanged('dialProvider','dialModel','dialCustomModel','dialBaseUrl')" data-tip="Choose from 86 cloud, built-in free, and local AI providers">
+              <select id="dialProvider" onchange="onProviderSelectionChanged('dialProvider','dialModel','dialCustomModel','dialBaseUrl')" data-tip="Choose from 15 cloud, built-in free, and local AI providers">
                 <option value="pollinations-free">Pollinations.ai (Built-In Free · No Key Required)</option>
                 <option value="gemini">Google Gemini</option>
                 <option value="openai">OpenAI</option>
@@ -1265,20 +1248,19 @@
               <label class="toggle-pill" style="align-self:flex-start"><input type="checkbox" id="settingsPollinationsAck" /> <span data-i18n="lblPollinationsAck">I understand snippets sent to Pollinations.ai use community public inference (redacted locally first).</span></label>
             </div>
             <div class="grid2" style="gap:10px">
-              <label><span data-i18n="lblModel" style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span>Primary Reasoning Model</span><button type="button" id="dialFetchModelsBtn" class="btn btn-xs btn-ghost" style="padding:1px 6px;font-size:11px" onclick="fetchLiveModelsForProviderUi(undefined, { btnEl: this })" title="Pull live models directly from this provider using your API key">Fetch Models</button></span>
+              <label><span data-i18n="lblModel">Primary Reasoning Model</span>
                 <select id="dialModel" onchange="toggleCustomModel('dialModel','dialCustomModel')" data-tip="Select main model for deep code review"></select>
                 <input type="text" id="dialCustomModel" class="hidden" data-i18n-placeholder="phCustomModel" placeholder="Enter custom model id..." />
-                <span id="dialModelsStatus" class="muted" style="font-size:11px;display:block;margin-top:3px"></span>
               </label>
               <label><span>Fast / Triage Model (Optional)</span>
                 <input type="text" id="dialFastModel" placeholder="e.g. gemini-2.5-flash or gpt-4o-mini" />
               </label>
             </div>
             <label><span data-i18n="lblBaseUrl">Base URL (Optional for Local / Proxy)</span>
-              <input type="text" id="dialBaseUrl" placeholder="http://127.0.0.1:11434/v1" onchange="fetchLiveModelsForProviderUi(undefined, { silent: true })" />
+              <input type="text" id="dialBaseUrl" placeholder="http://127.0.0.1:11434/v1" />
             </label>
             <label><span data-i18n="lblApiKeyEnc">API Key (Encrypted Locally — not needed for Pollinations / Ollama / LM Studio)</span>
-              <input type="password" id="dialApiKey" data-i18n-placeholder="phApiKey" placeholder="Paste API key — models auto-load live from provider..." oninput="scheduleFetchLiveModelsFromKeyInput()" onchange="fetchLiveModelsForProviderUi(undefined, { silent: true })" />
+              <input type="password" id="dialApiKey" data-i18n-placeholder="phApiKey" placeholder="Paste new API key to save securely..." />
             </label>
             <details class="advanced-ai-details">
               <summary class="clickable muted" style="font-size:12px;font-weight:600;padding:4px 0">Primary / Verifier Routing, Failover &amp; Token Limits</summary>

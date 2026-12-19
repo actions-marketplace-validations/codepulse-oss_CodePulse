@@ -2,6 +2,13 @@
 
 All notable changes to **CodePulse** are documented in this file.
 
+## [3.4.4] - 2026-12-19
+
+### Restored Classic 15-Provider Architecture & Kept Saved Profile Deletion
+- **Restored `v3.4.1` AI Providers Stack:** Reverted the 89-provider registry expansion, live catalog browser, `model-discovery.ts`, `provider-registry.ts`, `/api/ai/catalog`, `/api/ai/providers/models`, and `codepulse models` back to the proven, simple `v3.4.1` 15-provider architecture (`pollinations-free`, `gemini`, `openai`, `anthropic`, `groq`, `cerebras`, `deepseek`, `mistral`, `xai`, `together`, `github-models`, `openrouter`, `ollama`, `lmstudio`, `openai-compatible`) with curated model lists and `AI_PROVIDER_KEY_ENV`.
+- **Kept Saved AI Profile Management:** Retained the visible `#savedAiProfilesList` cards under **Settings → AI Providers** with 1-click **Activate** and red **Delete** buttons (with confirmation dialog), synced `#deleteAiProfileBtn` state, removed the duplicate default option in `#launcherAiSelect`, and kept clean active-key reset when deleting the active profile.
+- **Preserved Non-Provider Security & Engine Upgrades:** Kept the `ssrf-fetch.ts` response-body buffering fix, CodeQL hardening (`0` open alerts), Flight Recorder upgrades, `framework-detector`, `attack-surface-map`, `active-exploit-harness`, `llm-redteam-probe`, `codepulse engines`, and `codepulse pentest`.
+
 ## [3.4.3] - 2026-12-19
 
 ### AI Provider Fixes, Live Key-Backed Model Discovery & Profile Management

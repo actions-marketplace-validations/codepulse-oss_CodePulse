@@ -404,18 +404,9 @@ export async function loadSettings(onReload?: () => Promise<void>): Promise<void
     if (el) el.checked = Boolean(v);
   };
 
-  const setProviderVal = (id: string, rawProv: string) => {
-    if (userTouchedSettingIds.has(id)) return;
-    const el = document.getElementById(id) as HTMLSelectElement | null;
-    if (!el) return;
-    el.dataset.desiredProvider = rawProv;
-    const validIds = new Set(Array.from(el.options).map((o) => o.value));
-    const resolved = resolveUiProviderAlias(rawProv, validIds);
-    el.value = resolved || rawProv;
-  };
-  setProviderVal('dialProvider', s.provider || 'pollinations-free');
+  setVal('dialProvider', s.provider || 'gemini');
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', s.model);
-  setProviderVal('quickAiProvider', s.provider || 'pollinations-free');
+  setVal('quickAiProvider', s.provider || 'gemini');
   populateModelDropdown('quickAiProvider', 'quickAiModel', undefined, s.model);
   setVal('dialFastModel', s.fastModel || '');
   setVal('dialBaseUrl', s.baseUrl || '');
@@ -970,12 +961,7 @@ export function onSelectAiProfileInSettings(profileId: string): void {
     if (el) el.value = String(v);
   };
   setVal('dialProfileName', p.name);
-  const provEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
-  if (provEl) {
-    provEl.dataset.desiredProvider = p.provider;
-    const validIds = new Set(Array.from(provEl.options).map((o) => o.value));
-    provEl.value = resolveUiProviderAlias(p.provider, validIds) || p.provider;
-  }
+  setVal('dialProvider', p.provider);
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', p.model);
   setVal('dialFastModel', p.fastModel || '');
   setVal('dialBaseUrl', p.baseUrl || '');
@@ -983,7 +969,6 @@ export function onSelectAiProfileInSettings(profileId: string): void {
   setVal('dialMaxOutputTokens', p.maxOutputTokens ?? 8192);
   setVal('settingsAiTimeoutSec', p.timeoutSec ?? 90);
   togglePollinationsNoticeUi(p.provider);
-  void fetchLiveModelsForProviderUi(p.provider, { baseUrl: p.baseUrl || undefined, silent: true });
 }
 
 const PANE_LABELS: Record<string, string> = {
@@ -1125,61 +1110,24 @@ export async function pruneStorageUi(btnEl?: HTMLElement | null): Promise<void> 
   });
 }
 
-function resolveUiProviderAlias(raw: string, validIds: Set<string>): string {
-  const key = String(raw || '').trim();
-  if (!key) return '';
-  if (validIds.has(key)) return key;
-  const map: Record<string, string> = {
-    openrouter: 'open_router',
-    open_router: 'openrouter',
-    'github-models': 'github_models',
-    github_models: 'github-models',
-    'openai-compatible': 'openai_custom',
-    openai_custom: 'openai-compatible',
-    'anthropic-compatible': 'anthropic_custom',
-    anthropic_custom: 'anthropic-compatible',
-    openai_api: 'openai'
-  };
-  const alt = map[key];
-  return alt && validIds.has(alt) ? alt : '';
-}
-
 export function populateModelDropdown(providerId: string, selectId: string, customId?: string, currentVal?: string): void {
   const providerEl = document.getElementById(providerId) as HTMLSelectElement | null;
   const sel = document.getElementById(selectId) as HTMLSelectElement | null;
   if (!providerEl || !sel) return;
-  const pVal = providerEl.value;
-  const aliasKey =
-    pVal === 'open_router'
-      ? 'openrouter'
-      : pVal === 'github_models'
-        ? 'github-models'
-        : pVal === 'openai_custom'
-          ? 'openai-compatible'
-          : pVal === 'openai_api'
-            ? 'openai'
-            : '';
-  const rawModels = state.modelCatalog[pVal] || (aliasKey ? state.modelCatalog[aliasKey] : undefined) || [];
-  const models = [...rawModels].sort(alphaCompare);
-  const effectiveCurrent = currentVal ?? (sel.value && sel.value !== '__custom__' ? sel.value : '');
+  const models = state.modelCatalog[providerEl.value] || ['gemini-2.5-pro'];
   sel.innerHTML =
-    (models.length > 0
-      ? models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')
-      : '<option value="__custom__">Enter custom model id...</option>') +
-    (models.length > 0 ? '<option value="__custom__">Custom model...</option>' : '');
+    models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') +
+    '<option value="__custom__">Custom model...</option>';
   const customEl = customId ? (document.getElementById(customId) as HTMLInputElement | null) : null;
-  if (effectiveCurrent && models.includes(effectiveCurrent)) {
-    sel.value = effectiveCurrent;
+  if (currentVal && models.includes(currentVal)) {
+    sel.value = currentVal;
     if (customEl) customEl.classList.add('hidden');
-  } else if (effectiveCurrent) {
+  } else if (currentVal) {
     sel.value = '__custom__';
     if (customEl) {
-      customEl.value = effectiveCurrent;
+      customEl.value = currentVal;
       customEl.classList.remove('hidden');
     }
-  } else if (models.length === 0 && customEl) {
-    sel.value = '__custom__';
-    customEl.classList.remove('hidden');
   }
 }
 
@@ -1192,278 +1140,6 @@ export function toggleCustomModel(selectId: string, customId: string): void {
 export function getSelectedModelValue(selectId: string, customId: string): string {
   const sel = (document.getElementById(selectId) as HTMLSelectElement | null)?.value || '';
   return sel === '__custom__' ? ((document.getElementById(customId) as HTMLInputElement | null)?.value.trim() || '') : sel;
-}
-
-interface UiCatalogProvider {
-  id: string;
-  name: string;
-  hasFreeTier?: boolean;
-  isLocal?: boolean;
-  defaultModels?: string[];
-}
-
-interface UiCatalogModel {
-  id: string;
-  fullId: string;
-  displayName: string;
-  providerId: string;
-  providerName: string;
-  isFree: boolean;
-  freeTierKind: 'zero_cost' | 'free_tier' | 'local' | 'paid';
-  contextWindow?: number;
-  supportsVision?: boolean;
-  supportsReasoning?: boolean;
-}
-
-let cachedUniversalCatalog: {
-  providers: UiCatalogProvider[];
-  freeModels: UiCatalogModel[];
-  paidModels: UiCatalogModel[];
-} = { providers: [], freeModels: [], paidModels: [] };
-
-const alphaCompare = (a: string, b: string) =>
-  a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-
-export function populateProviderSelectsFromCatalog(providers: UiCatalogProvider[]): void {
-  if (!providers || providers.length === 0) return;
-  const sorted = [...providers].sort((a, b) => alphaCompare(a.name, b.name));
-  const validIds = new Set(sorted.map((p) => p.id));
-  for (const selId of ['dialProvider', 'quickAiProvider', 'wizProvider']) {
-    const sel = document.getElementById(selId) as HTMLSelectElement | null;
-    if (!sel) continue;
-    const prev = sel.dataset.desiredProvider || sel.value;
-    sel.innerHTML = sorted
-      .map((p) => {
-        const suffix = p.isLocal ? ' · Local' : p.hasFreeTier ? ' · Free Tier' : '';
-        return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${suffix}</option>`;
-      })
-      .join('');
-    const matched = resolveUiProviderAlias(prev, validIds);
-    if (matched) sel.value = matched;
-    else if (validIds.has('pollinations-free')) sel.value = 'pollinations-free';
-  }
-}
-
-function modelRowHtml(m: UiCatalogModel): string {
-  const badge =
-    m.freeTierKind === 'local'
-      ? '<span class="pill pill-sm">LOCAL</span>'
-      : m.freeTierKind === 'zero_cost'
-        ? '<span class="pill pill-sm pill-ok">FREE</span>'
-        : m.freeTierKind === 'free_tier'
-          ? '<span class="pill pill-sm pill-accent">FREE TIER</span>'
-          : '';
-  const ctx = m.contextWindow ? `<span class="muted" style="font-size:10px">${Math.round(m.contextWindow / 1000)}k</span>` : '';
-  return `<button type="button" class="btn btn-xs btn-ghost" style="width:100%;justify-content:space-between;text-align:left;padding:5px 8px;border-bottom:1px solid var(--border-subtle,rgba(148,163,184,0.16))" onclick="selectCatalogModelUi('${escapeHtml(m.providerId)}','${escapeHtml(m.id)}')">
-    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${escapeHtml(m.displayName)}</strong> <span class="muted" style="font-size:11px">· ${escapeHtml(m.providerName)}</span></span>
-    <span style="display:flex;gap:4px;align-items:center;flex-shrink:0">${ctx}${badge}</span>
-  </button>`;
-}
-
-export function renderModelBrowserUi(): void {
-  const searchEl = document.getElementById('modelBrowserSearch') as HTMLInputElement | null;
-  const freeOnlyEl = document.getElementById('modelBrowserFreeOnly') as HTMLInputElement | null;
-  const countsEl = document.getElementById('modelBrowserCounts');
-  const freeBox = document.getElementById('modelBrowserFreeSection');
-  const paidBox = document.getElementById('modelBrowserPaidSection');
-  if (!freeBox || !paidBox || !countsEl) return;
-
-  const q = (searchEl?.value || '').trim().toLowerCase();
-  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-  const freeOnly = Boolean(freeOnlyEl?.checked);
-
-  const matchModel = (m: UiCatalogModel) => {
-    if (tokens.length === 0) return true;
-    const hay = `${m.id} ${m.fullId} ${m.displayName} ${m.providerId} ${m.providerName} ${m.isFree ? 'free' : 'paid'} ${m.freeTierKind === 'local' ? 'local' : ''} ${m.supportsVision ? 'vision' : ''} ${m.supportsReasoning ? 'reasoning' : ''} code`.toLowerCase();
-    return tokens.every((t) => {
-      if (t === 'free') return m.isFree;
-      if (t === 'local') return m.freeTierKind === 'local';
-      if (t === 'vision') return Boolean(m.supportsVision);
-      if (t === 'reasoning') return Boolean(m.supportsReasoning);
-      return hay.includes(t);
-    });
-  };
-
-  const freeList = cachedUniversalCatalog.freeModels.filter(matchModel).sort((a, b) => alphaCompare(a.displayName, b.displayName));
-  const paidList = freeOnly
-    ? []
-    : cachedUniversalCatalog.paidModels.filter(matchModel).sort((a, b) => alphaCompare(a.displayName, b.displayName));
-
-  countsEl.textContent = `${cachedUniversalCatalog.providers.length} providers · Free Models (${freeList.length}) · Paid / Standard Models (${paidList.length}) · Sorted A → Z`;
-
-  freeBox.innerHTML =
-    `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Free Models (${freeList.length})</div>` +
-    `<div style="max-height:190px;overflow:auto;border:1px solid var(--border-subtle,rgba(148,163,184,0.22));border-radius:8px">` +
-    (freeList.length > 0 ? freeList.slice(0, 120).map(modelRowHtml).join('') : '<div class="muted" style="padding:8px;font-size:12px">No matching free models.</div>') +
-    `</div>`;
-
-  if (freeOnly) {
-    paidBox.innerHTML = '';
-  } else {
-    paidBox.innerHTML =
-      `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Paid / Standard Models (${paidList.length})</div>` +
-      `<div style="max-height:190px;overflow:auto;border:1px solid var(--border-subtle,rgba(148,163,184,0.22));border-radius:8px">` +
-      (paidList.length > 0 ? paidList.slice(0, 120).map(modelRowHtml).join('') : '<div class="muted" style="padding:8px;font-size:12px">No matching paid/standard models.</div>') +
-      `</div>`;
-  }
-}
-
-export function clearModelBrowserSearchUi(): void {
-  const searchEl = document.getElementById('modelBrowserSearch') as HTMLInputElement | null;
-  if (searchEl) searchEl.value = '';
-  renderModelBrowserUi();
-}
-
-export function selectCatalogModelUi(providerId: string, modelId: string): void {
-  const pEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
-  if (pEl) {
-    pEl.dataset.desiredProvider = providerId;
-    pEl.value = providerId;
-  }
-  populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', modelId);
-  showToast('ok', `Selected ${providerId}/${modelId}`);
-}
-
-let liveModelsKeyTimer: ReturnType<typeof setTimeout> | null = null;
-let lastLiveModelsReqId = 0;
-
-export function scheduleFetchLiveModelsFromKeyInput(): void {
-  if (liveModelsKeyTimer) clearTimeout(liveModelsKeyTimer);
-  const key = (document.getElementById('dialApiKey') as HTMLInputElement | null)?.value.trim() || '';
-  if (key.length < 8) return;
-  liveModelsKeyTimer = setTimeout(() => {
-    void fetchLiveModelsForProviderUi(undefined, { silent: true });
-  }, 550);
-}
-
-export async function fetchLiveModelsForProviderUi(
-  providerOverride?: string,
-  opts: { silent?: boolean; apiKey?: string; baseUrl?: string; btnEl?: HTMLElement | null } = {}
-): Promise<void> {
-  const provEl = document.getElementById('dialProvider') as HTMLSelectElement | null;
-  const statusEl = document.getElementById('dialModelsStatus');
-  const provider = (providerOverride || provEl?.value || '').trim();
-  if (!provider) return;
-  const apiKey = opts.apiKey ?? ((document.getElementById('dialApiKey') as HTMLInputElement | null)?.value.trim() || undefined);
-  const baseUrl = opts.baseUrl ?? ((document.getElementById('dialBaseUrl') as HTMLInputElement | null)?.value.trim() || undefined);
-  const reqId = ++lastLiveModelsReqId;
-
-  const exec = async () => {
-    if (statusEl) {
-      statusEl.textContent = `Fetching live models from ${provider}...`;
-      statusEl.style.color = 'var(--muted, #94a3b8)';
-    }
-    const res = await api<{
-      ok?: boolean;
-      provider?: string;
-      source?: 'live' | 'fallback';
-      models?: string[];
-      freeModels?: UiCatalogModel[];
-      paidModels?: UiCatalogModel[];
-      error?: string;
-    }>('/api/ai/providers/models', {
-      method: 'POST',
-      body: JSON.stringify({ provider, apiKey, baseUrl })
-    }).catch((err: Error) => ({
-      ok: false,
-      provider,
-      source: 'fallback' as const,
-      models: [] as string[],
-      freeModels: [] as UiCatalogModel[],
-      paidModels: [] as UiCatalogModel[],
-      error: err.message
-    }));
-
-    if (reqId !== lastLiveModelsReqId) return;
-    const canonical = res.provider || provider;
-    const models = Array.isArray(res.models) ? res.models : [];
-    if (models.length > 0) {
-      const sorted = [...new Set(models)].sort(alphaCompare);
-      state.modelCatalog[provider] = sorted;
-      state.modelCatalog[canonical] = sorted;
-      if (canonical === 'open_router') state.modelCatalog.openrouter = sorted;
-      if (canonical === 'github_models') state.modelCatalog['github-models'] = sorted;
-      if (canonical === 'openai_custom') state.modelCatalog['openai-compatible'] = sorted;
-      const curModel = getSelectedModelValue('dialModel', 'dialCustomModel');
-      populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel', curModel || sorted[0]);
-      if (res.source === 'live') {
-        const otherFree = cachedUniversalCatalog.freeModels.filter((m) => m.providerId !== canonical);
-        const otherPaid = cachedUniversalCatalog.paidModels.filter((m) => m.providerId !== canonical);
-        cachedUniversalCatalog.freeModels = [...otherFree, ...(res.freeModels || [])];
-        cachedUniversalCatalog.paidModels = [...otherPaid, ...(res.paidModels || [])];
-        renderModelBrowserUi();
-      }
-    }
-    if (statusEl) {
-      if (res.source === 'live') {
-        statusEl.textContent = `✓ ${models.length} live model(s) loaded directly from ${provider}.`;
-        statusEl.style.color = 'var(--green, #22c55e)';
-      } else {
-        statusEl.textContent = `Fallback list (${models.length}) — ${res.error || 'add API key to pull live models.'}`;
-        statusEl.style.color = 'var(--amber, #f59e0b)';
-      }
-    }
-    if (!opts.silent) {
-      if (res.source === 'live') showToast('ok', `Loaded ${models.length} live model(s) from ${provider}.`);
-      else showToast('warn', res.error || `Using fallback list for ${provider}.`);
-    }
-  };
-
-  if (opts.btnEl) await withButtonLoading(opts.btnEl, exec);
-  else await exec();
-}
-
-export async function refreshUniversalModelCatalogUi(btnEl?: HTMLElement | null, refresh = true): Promise<void> {
-  const run = async () => {
-    const res = await api<{
-      providers?: UiCatalogProvider[];
-      freeModels?: UiCatalogModel[];
-      paidModels?: UiCatalogModel[];
-      liveProviders?: string[];
-      fallbackProviders?: string[];
-    }>(`/api/ai/catalog${refresh ? '?refresh=1' : ''}`);
-    if (!res || !Array.isArray(res.providers)) return;
-    cachedUniversalCatalog = {
-      providers: res.providers,
-      freeModels: res.freeModels || [],
-      paidModels: res.paidModels || []
-    };
-    const grouped: Record<string, string[]> = {};
-    for (const m of [...cachedUniversalCatalog.freeModels, ...cachedUniversalCatalog.paidModels]) {
-      if (!grouped[m.providerId]) grouped[m.providerId] = [];
-      if (!grouped[m.providerId]!.includes(m.id)) grouped[m.providerId]!.push(m.id);
-    }
-    for (const p of cachedUniversalCatalog.providers) {
-      if (grouped[p.id]) {
-        const sorted = grouped[p.id]!.sort(alphaCompare);
-        state.modelCatalog[p.id] = sorted;
-        if (p.id === 'open_router') state.modelCatalog.openrouter = sorted;
-        if (p.id === 'github_models') state.modelCatalog['github-models'] = sorted;
-        if (p.id === 'openai_custom') state.modelCatalog['openai-compatible'] = sorted;
-      } else if (p.defaultModels?.length) {
-        state.modelCatalog[p.id] = [...p.defaultModels].sort(alphaCompare);
-      }
-    }
-    populateProviderSelectsFromCatalog(cachedUniversalCatalog.providers);
-    populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel');
-    populateModelDropdown('wizProvider', 'wizModel', 'wizCustomModel');
-    renderModelBrowserUi();
-    if (btnEl && Array.isArray(res.liveProviders)) {
-      const statusEl = document.getElementById('dialModelsStatus');
-      if (statusEl) {
-        statusEl.textContent = `${res.liveProviders.length} provider(s) live-discovered · ${res.freeModels?.length ?? 0} free model(s)`;
-        statusEl.style.color = res.liveProviders.length > 0 ? 'var(--green, #22c55e)' : 'var(--muted, #94a3b8)';
-      }
-    }
-  };
-  if (btnEl) {
-    await withButtonLoading(btnEl, async () => {
-      await run();
-      showToast('ok', `Refreshed ${cachedUniversalCatalog.providers.length} providers & ${cachedUniversalCatalog.freeModels.length} free models.`);
-    });
-  } else {
-    await run();
-  }
 }
 
 export async function clearCacheStorageUi(btnEl?: HTMLElement | null): Promise<void> {

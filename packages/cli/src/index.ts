@@ -38,7 +38,6 @@ Usage:
   codepulse ui [--port 4310] [--lan] [--party|--zen]                        Launch Web Cockpit + SSE/WebSocket queue
   codepulse install [--dry-run] [--platform]                                Connect installed AI coding agents (MCP + skills + hooks)
   codepulse doctor                                                          Verify toolchain, AI key, telemetry health & agent bridges
-  codepulse models [--free] [--search q] [--provider id] [--refresh-models] [--interactive] Browse 70+ providers & live Free/Paid models (A-Z)
   codepulse engines status [--json]                                         Inspect optional external security engines & CVE-2026-33634 safety
   codepulse pentest --target <url> [--authorized] [--canary-param q]        Scope-locked non-destructive active verification harness
   codepulse uninstall [--platform]                                          Remove CodePulse MCP entries
@@ -113,11 +112,6 @@ async function main(): Promise<void> {
     case 'doctor': {
       const m = await import('./commands/doctor.js');
       await m.runDoctorCommand(flags);
-      break;
-    }
-    case 'models': {
-      const m = await import('./commands/models.js');
-      await m.runModelsCommand(rest, flags);
       break;
     }
     case 'mcp': {

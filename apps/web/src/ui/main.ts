@@ -82,13 +82,6 @@ import {
   onSoundFxUiChanged,
   pollDeviceOnce,
   populateModelDropdown,
-  clearModelBrowserSearchUi,
-  fetchLiveModelsForProviderUi,
-  populateProviderSelectsFromCatalog,
-  refreshUniversalModelCatalogUi,
-  renderModelBrowserUi,
-  scheduleFetchLiveModelsFromKeyInput,
-  selectCatalogModelUi,
   previewSoundFxUi,
   pruneStorageUi,
   purgeScanHistoryUi,
@@ -1161,17 +1154,10 @@ async function renderMarkdownWithMermaid(markdown: string, searchQuery = ''): Pr
 }
 
 async function loadModelCatalog(): Promise<void> {
-  const res = await api<{
-    models?: Record<string, string[]>;
-    providers?: Array<{ id: string; name: string; hasFreeTier?: boolean; isLocal?: boolean; defaultModels?: string[] }>;
-  }>('/api/settings/models');
+  const res = await api('/api/settings/models');
   state.modelCatalog = res.models || {};
-  if (Array.isArray(res.providers) && res.providers.length > 0) {
-    populateProviderSelectsFromCatalog(res.providers);
-  }
   populateModelDropdown('dialProvider', 'dialModel', 'dialCustomModel');
   populateModelDropdown('wizProvider', 'wizModel', 'wizCustomModel');
-  void refreshUniversalModelCatalogUi(null, false);
 }
 
 async function refreshAll(): Promise<void> {
@@ -1304,12 +1290,6 @@ win.setTheme = setTheme;
 win.setLanguage = setLanguage;
 win.openExternalDoc = openExternalDoc;
 win.populateModelDropdown = populateModelDropdown;
-win.renderModelBrowserUi = renderModelBrowserUi;
-win.clearModelBrowserSearchUi = clearModelBrowserSearchUi;
-win.selectCatalogModelUi = selectCatalogModelUi;
-win.refreshUniversalModelCatalogUi = refreshUniversalModelCatalogUi;
-win.fetchLiveModelsForProviderUi = fetchLiveModelsForProviderUi;
-win.scheduleFetchLiveModelsFromKeyInput = scheduleFetchLiveModelsFromKeyInput;
 win.toggleCustomModel = toggleCustomModel;
 win.loadLegalDoc = loadLegalDoc;
 win.openLegalReaderModal = openLegalReaderModal;
@@ -1896,7 +1876,7 @@ win.saveAndTestAi = async (btnEl: HTMLElement | null) => {
 
     const testRes = await api('/api/settings/test-ai', {
       method: 'POST',
-      body: JSON.stringify({ provider, model, fastModel, baseUrl, apiKey, temperature, timeoutSec })
+      body: JSON.stringify({ provider, model, fastModel, baseUrl, temperature, timeoutSec })
     });
     if (testRes.ok) {
       if (badge) { badge.textContent = `Connected ✓ (${testRes.latencyMs}ms)`; badge.className = 'pill pill-ok'; }
@@ -1905,7 +1885,7 @@ win.saveAndTestAi = async (btnEl: HTMLElement | null) => {
       if (badge) { badge.textContent = 'Error'; badge.className = 'pill pill-danger'; }
       showToast('err', testRes.error || 'AI connection test failed');
     }
-    await Promise.all([refreshHealth(), loadSettings(), refreshUniversalModelCatalogUi(null, true)]);
+    await Promise.all([refreshHealth(), loadSettings()]);
   });
 };
 
@@ -1940,22 +1920,17 @@ win.vacuumStorageUi = vacuumStorageUi;
 win.pruneStorageUi = pruneStorageUi;
 
 win.onProviderSelectionChanged = (provId: string, modelId: string, customId: string, baseId?: string) => {
-  const provEl = document.getElementById(provId) as HTMLSelectElement | null;
-  if (provEl) provEl.dataset.desiredProvider = provEl.value;
   populateModelDropdown(provId, modelId, customId);
-  const prov = provEl?.value || 'pollinations-free';
+  const prov = (document.getElementById(provId) as HTMLSelectElement | null)?.value || 'gemini';
   togglePollinationsNoticeUi(prov);
   if (baseId) {
     const baseEl = document.getElementById(baseId) as HTMLInputElement | null;
     if (baseEl && !baseEl.value.trim()) {
-      if (prov === 'ollama') baseEl.placeholder = 'http://127.0.0.1:11434';
+      if (prov === 'ollama') baseEl.placeholder = 'http://127.0.0.1:11434/v1';
       else if (prov === 'lmstudio') baseEl.placeholder = 'http://127.0.0.1:1234/v1';
       else if (prov === 'pollinations-free') baseEl.placeholder = 'https://text.pollinations.ai (Zero Key)';
       else baseEl.placeholder = 'Optional custom / proxy Base URL';
     }
-  }
-  if (provId === 'dialProvider') {
-    void fetchLiveModelsForProviderUi(prov, { silent: true });
   }
   markSettingsDirty();
 };
@@ -2040,7 +2015,7 @@ win.saveAiProfileUi = async (btnEl?: HTMLElement | null) => {
     state.activeProfileId = res.activeProfileId || '';
     (document.getElementById('dialApiKey') as HTMLInputElement).value = '';
     renderAiProfileSelectors();
-    await Promise.all([refreshHealth(), loadSettings(), refreshUniversalModelCatalogUi(null, true)]);
+    await Promise.all([refreshHealth(), loadSettings()]);
     showToast('ok', `Saved & activated AI profile "${name}".`);
   });
 };
@@ -2094,7 +2069,7 @@ win.deleteAiProfileUi = async (btnEl?: HTMLElement | null, profileIdOverride?: s
     state.aiProfiles = res.profiles || [];
     state.activeProfileId = res.activeProfileId || '';
     renderAiProfileSelectors();
-    await Promise.all([refreshHealth(), loadSettings(), refreshUniversalModelCatalogUi(null, false)]);
+    await Promise.all([refreshHealth(), loadSettings()]);
     showToast('ok', `Deleted AI profile "${target?.name || id}".`);
   });
 };

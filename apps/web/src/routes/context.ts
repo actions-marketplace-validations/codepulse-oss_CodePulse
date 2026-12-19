@@ -1,18 +1,15 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Octokit } from '@octokit/rest';
-import {
-  PROVIDER_REGISTRY,
-  resolveProviderDescriptor,
-  type AiProfileRecord,
-  type AiProviderConfig,
-  type AiProviderKind,
-  type CodePulseDatabase
+import type {
+  AiProfileRecord,
+  AiProviderConfig,
+  AiProviderKind,
+  CodePulseDatabase
 } from '@codepulse-oss/core';
 
-export const AI_PROVIDER_KEY_ENV: Record<string, string> = {
-  ...Object.fromEntries(PROVIDER_REGISTRY.map((p) => [p.id, p.envKeyName])),
-  'pollinations-free': 'POLLINATIONS_API_KEY',
+export const AI_PROVIDER_KEY_ENV: Record<AiProviderKind, string> = {
+  'pollinations-free': 'CODEPULSE_POLLINATIONS_UNUSED',
   gemini: 'GEMINI_API_KEY',
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
@@ -26,12 +23,8 @@ export const AI_PROVIDER_KEY_ENV: Record<string, string> = {
   openrouter: 'OPENROUTER_API_KEY',
   ollama: 'CODEPULSE_AI_API_KEY',
   lmstudio: 'CODEPULSE_AI_API_KEY',
-  'openai-compatible': 'CUSTOM_OPENAI_API_KEY'
+  'openai-compatible': 'CODEPULSE_AI_API_KEY'
 };
-
-export function getProviderKeyEnv(providerId: string): string {
-  return AI_PROVIDER_KEY_ENV[providerId] ?? resolveProviderDescriptor(providerId)?.envKeyName ?? 'CODEPULSE_AI_API_KEY';
-}
 import type { JobQueueManager } from '@codepulse-oss/mcp';
 import type { PrEventTrigger } from '@codepulse-oss/github';
 

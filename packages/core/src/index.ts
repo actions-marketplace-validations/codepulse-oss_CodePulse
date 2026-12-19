@@ -32,8 +32,6 @@ export * from './ai/privacy-firewall.js';
 export * from './ai/local-embeddings.js';
 export * from './ai/hf-model-manager.js';
 export * from './ai/provider.js';
-export * from './ai/provider-registry.js';
-export * from './ai/model-discovery.js';
 export * from './review/bundler.js';
 export * from './review/pipeline-stages.js';
 export * from './review/validator.js';
