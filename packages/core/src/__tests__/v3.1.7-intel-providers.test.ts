@@ -13,6 +13,7 @@ import {
   enrichCvesWithExploitRisk,
   fetchOfficialCveRecord,
   isKeylessProvider,
+  normalizePollinationsModel,
   resolveAiConfigFromEnv
 } from '../index.js';
 
@@ -108,6 +109,53 @@ test('v3.1.7 15 AI providers, Pollinations.ai keyless PrivacyFirewall & Air-Gap 
   });
   const localRes = await localClient.complete({ systemPrompt: 'Sys', userPrompt: 'Ping' });
   assert.equal(localRes.text, 'OK');
+
+  // v3.4.5 regression: broken anonymous alias `gpt-oss` normalizes to `openai-fast` with cache-busting seed & no Bearer local
+  assert.equal(normalizePollinationsModel('gpt-oss', false), 'openai-fast');
+  assert.equal(normalizePollinationsModel('gpt-oss', true), 'gpt-oss');
+  assert.equal(CURATED_AI_MODELS['pollinations-free']?.includes('gpt-oss'), false);
+
+  const seenUrls: string[] = [];
+  const seenBodies: Array<Record<string, unknown>> = [];
+  const seenHeaders: Array<Record<string, string>> = [];
+  let failOnce400 = true;
+  const pollTestFetch: typeof fetch = async (url, init) => {
+    seenUrls.push(String(url));
+    seenBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+    seenHeaders.push((init?.headers || {}) as Record<string, string>);
+    if (failOnce400) {
+      failOnce400 = false;
+      return new Response(
+        JSON.stringify({ error: { message: 'Invalid model or alias: "openai/gpt-6-luna:classic".', code: 'BAD_REQUEST' } }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'FIXED_OK' } }] }), { status: 200 });
+  };
+  const legacyClient = new ByokAiClient({
+    provider: 'pollinations-free',
+    model: 'gpt-oss',
+    fetchImpl: pollTestFetch
+  });
+  const legacyRes = await legacyClient.complete({ systemPrompt: 'Audit', userPrompt: 'ping' });
+  assert.equal(legacyRes.text, 'FIXED_OK');
+  assert.equal(seenUrls[0], 'https://text.pollinations.ai/openai');
+  assert.equal(seenBodies[0]?.model, 'openai-fast');
+  assert.equal(typeof seenBodies[0]?.seed, 'number');
+  assert.equal(seenHeaders[0]?.Authorization, undefined);
+  assert.equal(seenHeaders[0]?.['Cache-Control'], 'no-cache');
+  assert.equal(seenUrls.length, 2, 'Should retry once immediately on stale HTTP 400 alias error');
+
+  // Keyed Pollinations routes to gen.pollinations.ai/v1/chat/completions
+  seenUrls.length = 0;
+  const keyedClient = new ByokAiClient({
+    provider: 'pollinations-free',
+    apiKey: 'plln_live_test_key',
+    model: 'openai-fast',
+    fetchImpl: pollTestFetch
+  });
+  await keyedClient.complete({ systemPrompt: 'Audit', userPrompt: 'ping' });
+  assert.equal(seenUrls[0], 'https://gen.pollinations.ai/v1/chat/completions');
 });
 
 test('v3.1.7 7 Zero-Key Public APIs: EPSS + CISA KEV + CVE.org + deps.dev + OpenSSF + DoH + RDAP + W3C', async () => {

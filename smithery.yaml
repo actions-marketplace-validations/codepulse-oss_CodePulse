@@ -20,7 +20,7 @@ startCommand:
   commandFunction: |-
     (config) => ({
       command: 'npx',
-      args: ['-y', '@codepulse-oss/cli@3.4.4', 'mcp', '--stdio'],
+      args: ['-y', '@codepulse-oss/cli@3.4.5', 'mcp', '--stdio'],
       env: {
         ...(config.codepulseAiProvider ? { CODEPULSE_AI_PROVIDER: config.codepulseAiProvider } : {}),
         ...(config.codepulseAiApiKey ? { CODEPULSE_AI_API_KEY: config.codepulseAiApiKey } : {}),

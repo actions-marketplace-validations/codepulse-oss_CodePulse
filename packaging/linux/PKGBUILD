@@ -1,6 +1,6 @@
 # Maintainer: Youssif <opensource@codepulse.dev>
 pkgname=codepulse-bin
-pkgver=3.4.4
+pkgver=3.4.5
 pkgrel=1
 pkgdesc="Local-first AI Code Intelligence, 36-language Tree-sitter AST Security & Closed-Loop Verification Cockpit"
 arch=('x86_64')
