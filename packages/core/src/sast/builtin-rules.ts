@@ -213,7 +213,16 @@ export function runBuiltinSastOnContent(
         }
         const rhsEnd = block.lastIndexOf('`');
         const body = rhsEnd >= 0 ? block.slice(0, rhsEnd) : block;
-        const slots = Array.from(body.matchAll(/\$\{([^}]+)\}/g)).map((m) => m[1] ?? '');
+        const slots: string[] = [];
+        let cursor = 0;
+        while (cursor < body.length) {
+          const open = body.indexOf('${', cursor);
+          if (open === -1) break;
+          const close = body.indexOf('}', open + 2);
+          if (close === -1) break;
+          slots.push(body.slice(open + 2, close));
+          cursor = close + 1;
+        }
         if (slots.length === 0) continue;
         if (
           slots.every((s) =>
@@ -226,7 +235,7 @@ export function runBuiltinSastOnContent(
         }
       }
       // Also skip `.innerHTML =` when RHS continues on the next line starting with a safe helper or `.map(...)` using `escapeHtml`
-      if (rule.id === 'CP-XSS-001' && /\.innerHTML\s*=\s*[^\n`]*$/.test(line)) {
+      if (rule.id === 'CP-XSS-001' && line.includes('.innerHTML') && /=\s*$/.test(line.slice(line.indexOf('.innerHTML') + 10)) === false && line.indexOf('=', line.indexOf('.innerHTML') + 10) !== -1 && !line.slice(line.indexOf('=', line.indexOf('.innerHTML') + 10) + 1).includes('`')) {
         const windowBlock = lines.slice(idx, Math.min(lines.length, idx + 14)).join('\n');
         if (/\b(?:escapeHtml|DOMPurify\.sanitize|renderMarkdownChunkToHtml|iconSvg)\s*\(/.test(windowBlock)) {
           continue;

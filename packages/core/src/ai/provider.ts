@@ -169,7 +169,7 @@ export function classifyProviderHttpFailure(err: unknown): ClassifiedProviderFai
 
   if (
     status === 422 ||
-    (status === 400 && /reasoning_content|reasoning|response_format|unsupported.*(?:param|field|property)|extra inputs/i.test(msg)) ||
+    (status === 400 && /reasoning_content|reasoning|response_format|unsupported.{0,40}(?:param|field|property)|extra inputs/i.test(msg)) ||
     (status === 404 && /image|vision|modality|no endpoint/i.test(msg))
   ) {
     return {

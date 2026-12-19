@@ -1032,12 +1032,51 @@ export async function scanSeoAndGeo(options: SeoGeoScanOptions): Promise<SeoGeoS
     if (metaRefresh || jsMountRedirect) {
       const idx = metaRefresh?.index ?? jsMountRedirect?.index ?? 0;
       const line = text.slice(0, idx).split(/\r?\n/).length;
-      const visibleTextLen = text
-        .replace(/<script[\s\S]*?<\/script>/gi, '')
-        .replace(/<style[\s\S]*?<\/style>/gi, '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim().length;
+      const visibleTextLen = (() => {
+        let inTag = false;
+        let skipTag: 'script' | 'style' | null = null;
+        let count = 0;
+        let lastSpace = true;
+        const lower = text.toLowerCase();
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i]!;
+          if (skipTag) {
+            const closeTok = `</${skipTag}`;
+            if (ch === '<' && lower.startsWith(closeTok, i)) {
+              const gt = text.indexOf('>', i + closeTok.length);
+              i = gt >= 0 ? gt : text.length;
+              skipTag = null;
+            }
+            continue;
+          }
+          if (inTag) {
+            if (ch === '>') inTag = false;
+            continue;
+          }
+          if (ch === '<') {
+            if (lower.startsWith('<script', i) && /[\s>/]/.test(lower[i + 7] ?? ' ')) {
+              skipTag = 'script';
+              const gt = text.indexOf('>', i + 7);
+              i = gt >= 0 ? gt : text.length;
+            } else if (lower.startsWith('<style', i) && /[\s>/]/.test(lower[i + 6] ?? ' ')) {
+              skipTag = 'style';
+              const gt = text.indexOf('>', i + 6);
+              i = gt >= 0 ? gt : text.length;
+            } else {
+              inTag = true;
+            }
+            if (!lastSpace) { count++; lastSpace = true; }
+            continue;
+          }
+          if (/\s/.test(ch)) {
+            if (!lastSpace && count > 0) { count++; lastSpace = true; }
+          } else {
+            count++;
+            lastSpace = false;
+          }
+        }
+        return lastSpace && count > 0 ? count - 1 : count;
+      })();
       const isRedirectStubHtml = Boolean(metaRefresh) && /\.html?$/i.test(rel) && visibleTextLen < 240;
       push(
         makeFinding({
