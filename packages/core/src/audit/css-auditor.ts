@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import postcss from 'postcss';
 import { mapSeverityToTier, type FindingSeverity, type ReviewFinding } from '../types/review.js';
-import { maskSecrets, resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
+import { isLikelyMinifiedContent, maskSecrets, resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
 
 export interface CssAuditDiagnostic {
   ruleId: string;
@@ -22,6 +22,9 @@ export interface CssAuditDiagnostic {
  */
 export function auditCssContentAst(cssText: string, relFile: string): CssAuditDiagnostic[] {
   const hits: CssAuditDiagnostic[] = [];
+  if (isLikelyMinifiedContent(cssText, relFile)) {
+    return hits;
+  }
   let root: postcss.Root;
   try {
     root = postcss.parse(cssText, { from: relFile });
@@ -32,6 +35,12 @@ export function auditCssContentAst(cssText: string, relFile: string): CssAuditDi
   let hasCustomVars = false;
   let rawHexColors = 0;
   let firstHexLine = 1;
+  let hasHeavyBlur = false;
+  let heavyBlurLine = 1;
+  let heavyBlurPx = 0;
+  let hasRtlSelector = /\[dir\s*=\s*["']?rtl["']?\]|:dir\(\s*rtl\s*\)/i.test(cssText);
+  let physicalDirPropCount = 0;
+  let firstPhysicalDirLine = 1;
   const keyframesSeen = new Set<string>();
 
   root.walkAtRules('keyframes', (atRule) => {
@@ -88,11 +97,50 @@ export function auditCssContentAst(cssText: string, relFile: string): CssAuditDi
       }
     }
 
+    if (prop === 'backdrop-filter' || prop === '-webkit-backdrop-filter') {
+      const bm = /blur\(\s*(\d+(?:\.\d+)?)px\s*\)/i.exec(val);
+      const px = bm?.[1] ? Number(bm[1]) : 0;
+      if (px >= 24 && !hasHeavyBlur) {
+        hasHeavyBlur = true;
+        heavyBlurLine = line;
+        heavyBlurPx = px;
+      }
+    }
+
+    if (hasRtlSelector && /^(?:margin|padding)-(?:left|right)$|^(?:border)-(?:left|right)(?:-|$)/i.test(prop)) {
+      physicalDirPropCount++;
+      if (physicalDirPropCount === 1) firstPhysicalDirLine = line;
+    }
+
     if (!prop.startsWith('--') && /^#[0-9a-f]{3,8}$/i.test(val.trim()) && val.trim().toLowerCase() !== '#fff' && val.trim().toLowerCase() !== '#ffffff' && val.trim().toLowerCase() !== '#000' && val.trim().toLowerCase() !== '#000000') {
       rawHexColors++;
       if (rawHexColors === 1) firstHexLine = line;
     }
   });
+
+  if (hasHeavyBlur) {
+    hits.push({
+      ruleId: 'CP-CSS-BLUR-PERF',
+      severity: 'low',
+      file: relFile,
+      line: heavyBlurLine,
+      title: `Heavy \`backdrop-filter: blur(${heavyBlurPx}px)\` can degrade GPU/scroll FPS`,
+      body: `Large backdrop blur radii (>= 24px) force expensive compositor readbacks, especially over animated canvases or video layers.`,
+      recommendation: 'Reduce blur radius (e.g., 8–16px), apply only on small static surfaces, or guard behind `@media (prefers-reduced-transparency: reduce)`.'
+    });
+  }
+
+  if (hasRtlSelector && physicalDirPropCount >= 4) {
+    hits.push({
+      ruleId: 'CP-CSS-RTL-LOGICAL',
+      severity: 'low',
+      file: relFile,
+      line: firstPhysicalDirLine,
+      title: `RTL stylesheet uses ${physicalDirPropCount} physical left/right spacing properties`,
+      body: `Stylesheet defines RTL rules but uses physical \`margin/padding/border-left|right\` properties instead of logical equivalents.`,
+      recommendation: 'Use CSS logical properties (`margin-inline-start`, `padding-inline-end`, `border-inline-start`) so LTR and Arabic/Hebrew RTL mirror automatically.'
+    });
+  }
 
   if (hasCustomVars && rawHexColors >= 8) {
     hits.push({

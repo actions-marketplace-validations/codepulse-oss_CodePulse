@@ -3,10 +3,12 @@ import {
   ByokAiClient,
   CodePulseDatabase,
   CodePulseReviewEngine,
+  getFlightRecorder,
   resolveAiConfigFromEnv,
   scanMainBranch,
   shutdownSmtSolver,
   type AuditDepth,
+  type FlightRecorderEntry,
   type ReviewMode,
   type ReviewOutput,
   type ReviewProgressEvent,
@@ -41,6 +43,7 @@ export interface ScanWorkerPayload {
 }
 
 export type ScanWorkerOutboundMessage =
+  | { type: 'flight'; entry: FlightRecorderEntry }
   | { type: 'progress'; progressEvent: ReviewProgressEvent }
   | {
       type: 'done';
@@ -212,6 +215,16 @@ async function runWorker(): Promise<void> {
   };
   parentPort.on('message', onAbortMsg);
 
+  const recorder = getFlightRecorder();
+  recorder.setDiskWriteEnabled(false);
+  const unsubFlight = recorder.subscribe((entry) => {
+    try {
+      parentPort?.postMessage({ type: 'flight', entry } satisfies ScanWorkerOutboundMessage);
+    } catch {
+      // Port may already be closing on abort
+    }
+  });
+
   const db = new CodePulseDatabase(payload.dbPath);
   try {
     const aiClients = createWorkerAiClients(db, payload);
@@ -305,6 +318,7 @@ async function runWorker(): Promise<void> {
       message: (err as Error)?.message || String(err)
     } satisfies ScanWorkerOutboundMessage);
   } finally {
+    unsubFlight();
     await shutdownSmtSolver().catch(() => undefined);
     parentPort.off('message', onAbortMsg);
     parentPort.close();

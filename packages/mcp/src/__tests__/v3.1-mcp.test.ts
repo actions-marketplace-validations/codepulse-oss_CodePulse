@@ -47,7 +47,7 @@ test('MCP Server exposes all 17 tools, 3 resources & 3 prompts and executes Page
 
     const toolsList = await client.listTools();
     assert.equal(toolsList.tools.length, CODEPULSE_MCP_TOOL_COUNT);
-    assert.equal(CODEPULSE_MCP_TOOL_COUNT, 57);
+    assert.equal(CODEPULSE_MCP_TOOL_COUNT, 63);
     assert.ok(toolsList.tools.some((t) => t.name === 'find_hotspots'));
     assert.ok(toolsList.tools.some((t) => t.name === 'verify_runtime_and_tests'));
     assert.ok(toolsList.tools.some((t) => t.name === 'compare_models_scan'));

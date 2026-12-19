@@ -1,7 +1,7 @@
 import fsSync from 'node:fs';
 import { isBinaryFileSync } from 'isbinaryfile';
 import picomatch from 'picomatch';
-import { toPosixPath } from '../utils/platform.js';
+import { isLikelyMinifiedContent, toPosixPath } from '../utils/platform.js';
 
 /**
  * Curated subset of GitHub Linguist `vendor.yml` path regexes so vendored SDKs,
@@ -22,7 +22,13 @@ export const LINGUIST_VENDOR_PATTERNS: RegExp[] = [
   /(?:^|\/)\.venv\//i,
   /(?:^|\/)env\/lib\//i,
   /(?:^|\/)dist\//i,
+  /(?:^|\/)_astro\//i,
+  /(?:^|\/)\.astro\//i,
+  /(?:^|\/)_next\//i,
+  /(?:^|\/)\.vercel\//i,
   /(?:^|\/)build\/(?:Release|Debug|outputs|intermediates)\//i,
+  /(?:^|\/)coverage\//i,
+  /(?:^|\/)out\//i,
   /(?:^|\/)\.next\//i,
   /(?:^|\/)\.nuxt\//i,
   /(?:^|\/)\.svelte-kit\//i,
@@ -112,6 +118,9 @@ export function classifyLinguistNoise(
       if (head.includes(marker)) {
         return { skip: true, reason: 'generated' };
       }
+    }
+    if (isLikelyMinifiedContent(options.contentHead, posix)) {
+      return { skip: true, reason: 'generated' };
     }
   }
 

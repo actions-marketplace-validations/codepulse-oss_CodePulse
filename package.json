@@ -1,6 +1,6 @@
 {
   "name": "codepulse",
-  "version": "3.4.1",
+  "version": "3.4.4",
   "private": true,
   "description": "Production-grade, self-hostable & Windows-native AI Code Intelligence, Hybrid AST+SAST Review, Full-Repo Audit, Auto-Documentation, Controlled Auto-Fix, and Closed-Loop Agent Verification Platform.",
   "homepage": "https://github.com/codepulse-oss/CodePulse",
@@ -47,12 +47,17 @@
     "@electron/universal": "^3.0.6",
     "app-builder-lib": {
       "minimatch": "^11.0.13",
+      "semver": "^7.8.6",
       "tar": "^8.1.8"
+    },
+    "electron-updater": {
+      "semver": "^7.8.6"
     },
     "cross-spawn": "^7.1.2",
     "glob": "^14.0.9",
     "minimatch": "^11.0.13",
     "rimraf": "^6.1.5",
+    "semver": "^7.8.6",
     "tar": "^8.1.8",
     "ws": "^8.23.2"
   }

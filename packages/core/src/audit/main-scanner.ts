@@ -15,7 +15,13 @@ import {
   runIndependentVerifierStage,
   runPersonaDiscoveryBatch
 } from '../review/pipeline-stages.js';
-import { buildValidatedReviewOutput, validateAndFilterFindings } from '../review/validator.js';
+import {
+  buildValidatedReviewOutput,
+  classifyFindingVerificationStatus,
+  computeExecutiveHealthScore,
+  deduplicateCanonicalFindings,
+  validateAndFilterFindings
+} from '../review/validator.js';
 import { filterFindingsByMemory } from '../review/memory.js';
 import { scanDependenciesWithOsv } from '../sast/osv-scanner.js';
 import { runSastSuite } from '../sast/runner.js';
@@ -61,7 +67,8 @@ import {
   type ReviewOutput
 } from '../types/review.js';
 import { toPosixPath, yieldEventLoop } from '../utils/platform.js';
-import { discoverEligibleProjectFiles } from '../output/context-pack.js';
+import { discoverEligibleProjectFilesWithStats } from '../output/context-pack.js';
+import { detectProjectFramework } from './framework-detector.js';
 import { runParallelDeterministicScanPool } from './scan-pool.js';
 import { buildAndPersistSemanticSlices, isTestSliceFile } from './semantic-slices.js';
 import { getFlightRecorder } from '../telemetry/flight-recorder.js';
@@ -85,6 +92,7 @@ export interface MainScanOptions {
   enableOsv?: boolean;
   enableRadar?: boolean;
   includeSeoGeo?: boolean;
+  includeBuildArtifacts?: boolean;
   compliancePacks?: CompliancePackId[];
   explicitUserCap?: number;
   aiClient?: ByokAiClient;
@@ -170,7 +178,12 @@ export async function scanMainBranch(
   }
 
   const isGit = await git.isGitRepo();
-  const files = await discoverEligibleProjectFiles(repoPath, git);
+  const discoveryRes = await discoverEligibleProjectFilesWithStats(repoPath, git, {
+    includeBuildArtifacts: options.includeBuildArtifacts
+  });
+  const files = discoveryRes.files;
+  const skippedBuildVendor = discoveryRes.skippedBuildArtifactsCount;
+  const detectedFramework = await detectProjectFramework(repoPath, files);
 
   onProgress?.(18, `[Stage 1/7] Partitioning ${files.length} files into semantic feature slices...`);
   const slices = await buildAndPersistSemanticSlices({
@@ -812,7 +825,13 @@ export async function scanMainBranch(
     activeCompliancePacks.length > 0
       ? applyCompliancePackTags(coveragePrioritized.findings, activeCompliancePacks)
       : coveragePrioritized.findings;
-  const validated = isGit ? await enrichFindingsArcheology(repoPath, taggedCompliance) : taggedCompliance;
+  const archeologyEnriched = isGit ? await enrichFindingsArcheology(repoPath, taggedCompliance) : taggedCompliance;
+  // Final canonical dedup pass so late findings from Stage 6/7/compliance never double-count
+  const { findings: dedupedFinal, deduplicatedCount: finalDedupCount } = deduplicateCanonicalFindings(archeologyEnriched);
+  const validated = dedupedFinal.map((f) => ({
+    ...f,
+    verificationStatus: classifyFindingVerificationStatus(f)
+  }));
   phasesExecuted++;
   stageTimings.push({
     stage: 7,
@@ -831,10 +850,25 @@ export async function scanMainBranch(
   const linesPerSec = totalLinesScanned > 0 ? Number(((totalLinesScanned / elapsedMs) * 1000).toFixed(1)) : undefined;
   const actualTokensUsed = aiClient?.budgeter.getUsedTokens() ?? 0;
   const isDiscoveryAiConfigured = Boolean((options.aiClientsByStage?.discovery ?? aiClient)?.isConfigured());
+  const isVerifierAiConfigured = Boolean((options.aiClientsByStage?.verifier ?? aiClient)?.isConfigured());
   const hasPartialCoverage =
     isDiscoveryAiConfigured &&
     eligibleAllFiles.length > 0 &&
     (auditedAiFiles.size < eligibleAllFiles.length || totalBatchesFailed > 0 || slicesPartial > 0 || budgetStoppedEarly);
+  const isCircuitOrVerifierDegraded =
+    (isDiscoveryAiConfigured && eligibleAllFiles.length > 0 && auditedAiFiles.size === 0 && Boolean(lastAiError)) ||
+    verifierFailedBatches > 0;
+  const scanStatus: 'complete' | 'partial' | 'degraded' = isCircuitOrVerifierDegraded
+    ? 'degraded'
+    : hasPartialCoverage
+      ? 'partial'
+      : 'complete';
+
+  const aiVerifiedCount = validated.filter((f) => f.verificationStatus === 'ai_verified').length;
+  const staticVerifiedCount = validated.filter((f) => f.verificationStatus === 'static_verified').length;
+  const unverifiedCount = validated.filter((f) => f.verificationStatus === 'unverified' || f.verificationStatus === 'contested').length;
+  const executiveHealthScore = computeExecutiveHealthScore(validated, seoScore, geoScore);
+
   const partialCoverageWarning = hasPartialCoverage
     ? `Partial AI coverage: audited ${auditedAiFiles.size}/${eligibleAllFiles.length} code files (${slicesPartial} partial slice(s), ${totalBatchesFailed} failed batch(es))${lastAiError ? ` — ${lastAiError.slice(0, 140)}` : ''}. Resume scan to complete remaining slices.`
     : verifierFailedBatches > 0
@@ -851,7 +885,8 @@ export async function scanMainBranch(
         eligibleAllFiles: eligibleAllFiles.length,
         slicesPartial,
         totalBatchesFailed,
-        verifierFailedBatches
+        verifierFailedBatches,
+        scanStatus
       }
     });
   }
@@ -859,10 +894,15 @@ export async function scanMainBranch(
     isDiscoveryAiConfigured && eligibleAllFiles.length > 0 && auditedAiFiles.size === 0 && lastAiError
       ? `AI Warning: 0/${eligibleAllFiles.length} files audited by AI — ${lastAiError.slice(0, 200)}`
       : partialCoverageWarning ?? '';
+  const summaryIssueLine =
+    scanStatus === 'complete' && (!isVerifierAiConfigured || aiVerifiedCount > 0)
+      ? `Found ${validated.length} issue(s) (${aiVerifiedCount} AI-verified, ${staticVerifiedCount} high-signal static, ${unverifiedCount} advisory/heuristic).`
+      : `Found ${validated.length} issue(s) [${scanStatus.toUpperCase()}] (${aiVerifiedCount} AI-verified, ${staticVerifiedCount} high-signal static, ${unverifiedCount} unverified heuristic).`;
   const summary = [
-    `7-Stage ${isDeepAuditDepth(auditDepth) ? 'Deep Multi-Pass' : normalizeAuditDepth(auditDepth)} audit across ${slices.length} slices (${slicesAudited} completed, ${slicesPartial} partial, ${slicesCached} cached; ${auditedAiFiles.size}/${eligibleAllFiles.length} code, ${testFilesCount} tests, ${nonCodeFilesCount} non-code, ${actualTokensUsed.toLocaleString()} tokens, ${(elapsedMs / 1000).toFixed(1)}s).`,
+    `7-Stage ${isDeepAuditDepth(auditDepth) ? 'Deep Multi-Pass' : normalizeAuditDepth(auditDepth)} audit across ${slices.length} slices (${slicesAudited} completed, ${slicesPartial} partial, ${slicesCached} cached; ${auditedAiFiles.size}/${eligibleAllFiles.length} code, ${testFilesCount} tests, ${nonCodeFilesCount} non-code, ${skippedBuildVendor} skipped build/vendor, ${finalDedupCount} deduplicated, ${actualTokensUsed.toLocaleString()} tokens, ${(elapsedMs / 1000).toFixed(1)}s).`,
+    `Detected stack: ${detectedFramework.label}.`,
     `Stage 5 Verifier: ${agent2VerifiedCount} confirmed, ${agent2RefutedCount} refuted${verifierFailedBatches > 0 ? ` (${verifierFailedBatches} batch error)` : ''}. Stage 6 Variants: ${variantsFound}.`,
-    `Found ${validated.length} verified issue(s).`,
+    summaryIssueLine,
     aiWarningNotice,
     budgetWarning ? `Budget Notice: ${budgetWarning}` : ''
   ]
@@ -873,8 +913,17 @@ export async function scanMainBranch(
     ...(geoScore !== undefined ? { geoScore } : {}),
     pipelineMetrics: {
       stagesCompleted,
+      stagesTotal: 7,
+      scanStatus,
       filesAuditedByAi: auditedAiFiles.size,
       totalEligibleFiles: eligibleAllFiles.length,
+      filesSkippedBuildVendor: skippedBuildVendor,
+      deduplicatedCount: finalDedupCount,
+      aiVerifiedCount,
+      staticVerifiedCount,
+      unverifiedCount,
+      frameworkDetected: detectedFramework.label,
+      executiveHealthScore,
       actualTokensUsed,
       agent2VerifiedCount,
       agent2RefutedCount,

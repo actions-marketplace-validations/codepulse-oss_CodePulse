@@ -5,6 +5,7 @@ import { test, expect } from '@playwright/test';
 import { createCodePulseServer } from '../dist/server.js';
 
 process.env.CODEPULSE_DISABLE_TELEMETRY = '1';
+process.env.CODEPULSE_DISABLE_GH_CLI = '1';
 process.env.PLAYWRIGHT_TEST = '1';
 
 let serverUrl = '';

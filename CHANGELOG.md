@@ -2,6 +2,49 @@
 
 All notable changes to **CodePulse** are documented in this file.
 
+## [3.4.4] - 2026-12-19
+
+### Restored Classic 15-Provider Architecture & Kept Saved Profile Deletion
+- **Restored `v3.4.1` AI Providers Stack:** Reverted the 89-provider registry expansion, live catalog browser, `model-discovery.ts`, `provider-registry.ts`, `/api/ai/catalog`, `/api/ai/providers/models`, and `codepulse models` back to the proven, simple `v3.4.1` 15-provider architecture (`pollinations-free`, `gemini`, `openai`, `anthropic`, `groq`, `cerebras`, `deepseek`, `mistral`, `xai`, `together`, `github-models`, `openrouter`, `ollama`, `lmstudio`, `openai-compatible`) with curated model lists and `AI_PROVIDER_KEY_ENV`.
+- **Kept Saved AI Profile Management:** Retained the visible `#savedAiProfilesList` cards under **Settings → AI Providers** with 1-click **Activate** and red **Delete** buttons (with confirmation dialog), synced `#deleteAiProfileBtn` state, removed the duplicate default option in `#launcherAiSelect`, and kept clean active-key reset when deleting the active profile.
+- **Preserved Non-Provider Security & Engine Upgrades:** Kept the `ssrf-fetch.ts` response-body buffering fix, CodeQL hardening (`0` open alerts), Flight Recorder upgrades, `framework-detector`, `attack-surface-map`, `active-exploit-harness`, `llm-redteam-probe`, `codepulse engines`, and `codepulse pentest`.
+
+## [3.4.3] - 2026-12-19
+
+### AI Provider Fixes, Live Key-Backed Model Discovery & Profile Management
+- **Fixed `openai` Routing & Keyless Provider Auth Isolation:** Restored `openai` to canonical `https://api.openai.com/v1` (`OPENAI_API_KEY`) and moved ChatGPT Codex to `openai_codex` (`OPENAI_CODEX_TOKEN`). Stopped assigning synthetic `apiKey: 'local'` or sending `Authorization: Bearer local` to remote keyless providers (`pollinations-free`, `llm7`), preserving the 46s free-tier pacer on anonymous Pollinations.
+- **Zero Cross-Provider Key Contamination:** Replaced the legacy 15-entry `AI_PROVIDER_KEY_ENV` map with `getProviderKeyEnv()` covering all 86+ registered providers, scoped `CODEPULSE_AI_API_KEY` strictly to the active provider, and cleared stale generic keys when switching providers or deleting an active profile.
+- **True Live Model Auto-Discovery Using Your Own Keys:** Wired `GET /api/ai/catalog` and `GET /api/settings/models` to pass all saved environment, profile, and active provider keys/`baseUrl`s into `discoverModels()`, added SHA-256 `keysFingerprint` cache invalidation so adding or changing a key immediately refreshes live catalogs, and added `POST /api/ai/providers/models` with live `live`/`fallback` source reporting.
+- **Instant Cockpit UI Auto-Fetch & Zero Provider Clobbering:** Awaited catalog population before `loadSettings()` with full legacy alias preservation so saved providers never reset to `agnes`, added a **Fetch Models** button + debounced auto-fetch on provider change / API key paste / Base URL update, and surfaced explicit live vs fallback status directly beneath `#dialModel`.
+- **Built-In Free Reliability Fallback (Pollinations -> LLM7):** Added a transparent Privacy-Firewall-protected fallback to keyless `LLM7.io` (`gemma4:31b` / `gpt-oss:20b`) whenever Pollinations' free endpoint returns its upstream `HTTP 400 Invalid model or alias` error, updated `LLM7.io` default free models, and stopped mislabeling `llm7` `pro` tier models as free.
+- **Visible Saved AI Profile Deletion:** Added a live `#savedAiProfilesList` card list under **Settings → AI Providers** with 1-click **Activate** and red **Delete** buttons (with confirmation dialog) on every saved profile, synced `#deleteAiProfileBtn` enable/disable state, cleaned up active keys on deletion, and removed the duplicate default option in `#launcherAiSelect`.
+
+## [3.4.2] - 2026-12-19
+
+### Real-World Signal Quality, Framework Awareness & Executive Health Scoring
+- **Smart Build-Artifact, Vendor & Minified-File Exclusion:** Automatically skips `_astro/`, `dist/`, `build/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `out/`, `coverage/`, `vendor/`, `node_modules/`, `*.min.js`, `*.min.css`, content-hashed chunks, and high-density minified bundles by default (with opt-in `--include-build-artifacts`).
+- **Canonical Rule Deduplication & Honest Verification Reporting:** Merges overlapping AST/SAST detections by `(path, lineRange, canonicalFamily/CWE)` into single findings with contributing sources, calibrates `CRITICAL`/`HIGH` blockers strictly to exploitable security/PII/crash risks, clearly separates `AI-Verified` from `Static Heuristic (Unverified)` when AI audits degrade, and renders dynamic `X/7` stage counts, deduplicated Mermaid blast-radius maps, and an **Executive Health Score**.
+- **Framework-Aware Auditing & Expanded Engines:** Auto-detects `astro-source`, `astro-static-output`, `nextjs-app`, `nextjs-pages`, `vite-spa`, `express/node`, `vercel-serverless`, and `python` stacks; removes hardcoded brand text and cross-framework path assumptions; consolidates redirect-stub HTML warnings; parses static HTML `<script src>` / `vercel.json` entrypoints to prevent dead-code false positives; and expands RoPA PII, Core Web Vitals, RTL logical CSS, and rate-limit checks.
+- **Passive DAST SPA-Fallback Hardening:** Added HTML-body SPA detection and tightened line-anchored patterns across `122` offline passive HTTP/header probes so catch-all SPA fallback responses never trigger false-positive secret-file alerts.
+
+### Universal 89-Provider Registry, Live Model Discovery & Resilient Failover
+- **Declarative 89-Provider Registry & Live Catalog:** Upgraded AI provider support to 89 built-in providers (`openai-compatible`, `anthropic-compatible`, `gemini-native`, `bedrock`, `ollama-native`) with concurrent `discoverModels()`, non-chat model filtering, 12-hour TTL caching (`--refresh-models`), strict alphabetical sorting (`A → Z`), instant fuzzy/substring search, and a dedicated **Free Models** section that strictly separates free/local models from paid gateways.
+- **Smart Circuit Breaker & Multi-Provider Failover:** Immediately skips hard `401`/`402`/`403` auth/billing failures, retries and fails over cleanly on `429`/`503`, and sanitizes `422`/`400` payload rejections.
+
+### 4-Layer Security Harness, MCP & AI Safety (`63` Full-Parity MCP Tools)
+- **Expanded Multi-Language SAST, Offline Packs & Call-Graph Reachability:** Extended `@ast-grep/napi` + built-in crypto/mass-assignment rules, synced `52` RetireJS libraries, `122` passive Nuclei checks, `82` IaC rules, and `200+` secret signatures, added opt-in read-only `--verify-live-secrets` (Air-Gap blocked), weighted dependency CVEs by AST import reachability, unified SARIF engine orchestration (`opengrep`, `trufflehog`, `osv-scanner`, `trivy` with compromised `v0.69.4` `CVE-2026-33634` rejection), and added `codepulse engines status`.
+- **Adversarial Defense Counsel Verifier & Attack-Chain Promotion:** Upgraded Stage 5 to 4-state verdicts (`CONFIRMED | PRIMITIVE | REFUTED | NEEDS_VALIDATION`), enforced a defense-in-depth severity ceiling, and promoted reachable 2-primitive chains to `critical` `CP-CHAIN-COMPOSED`.
+- **Attack Surface Mapper, Scope-Locked Proof Harness & AI Security:** Added multi-framework route/auth/ownership/sink mapping (`buildAttackSurfaceMap`), fail-closed loopback/`--authorized` non-destructive proof probes (`codepulse pentest`), MCP configuration/poisoning scanner (`CP-MCP-01..06`), 5 benign LLM red-team canary probes, **6 new MCP tools (`57 → 63` total)**, and pinned all 6 GitHub Actions workflows to exact 40-char commit SHAs.
+
+### Flight Recorder Full Observability & Real-Time Anomaly Engine
+- **Worker-Thread Forwarding & Scan Progress Telemetry:** Forwarded `scan-worker.ts` Flight Recorder entries to the host SSE buffer, logged deduplicated mid-scan `progressEvent` milestones and job transitions, preserved accurate client timestamps with secret-input redaction, and hooked `window.onerror`, `unhandledrejection`, and failed/aborted `fetch()` calls.
+- **Self-Diagnostic `FlightAnomalyDetector` & Polling Cleanup:** Hydrates up to `400` recent disk log lines on startup, continuously detects UI/desktop crashes, HTTP `>= 400` / slow routes, duplicate request bursts, engine degradation, stalled scans, rate-limit/auth failures, high RSS, and event-loop lag, surfaces a **System Health & Self-Diagnosis Banner** with 1-click **Copy Issue Report**, bundles `anomalies.json` & `health-snapshot.json` in `diagnostics.zip`, and deduplicates redundant `/api/graph` and `/api/health` refreshes.
+
+### Verification
+- **`npm audit` & `npm audit --omit=dev`:** **0 vulnerabilities** (`semver` override updated).
+- **Benchmarks:** `benchmark:public` (**100.0% Precision / 92.7% F1 fast / 95.2% F1 comprehensive / 0 FP**), `benchmark:real` (`71` cases: **97.7% Precision / 97.7% Recall / 97.7% F1 / 2.3% FP**).
+- **Suites:** All workspace builds, typechecks, unit tests, 6/6 Playwright E2E specs, and Electron smoke test passed.
+
 ## [3.4.1] - 2026-12-14
 
 ### Cockpit UI Stabilization & Ambient Visual Engines

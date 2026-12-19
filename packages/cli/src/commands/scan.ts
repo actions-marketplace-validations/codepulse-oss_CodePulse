@@ -64,6 +64,7 @@ export async function runScanCommand(rest: string[], flags: Record<string, strin
       auditDepth,
       forceFullRescan: Boolean(flags.force),
       executeTests: Boolean(flags['run-tests']),
+      includeBuildArtifacts: Boolean(flags['include-build-artifacts']),
       aiClient
     });
     const format = typeof flags.format === 'string' ? flags.format.toLowerCase() : flags.json ? 'json' : 'markdown';

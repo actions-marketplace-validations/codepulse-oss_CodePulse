@@ -97,6 +97,9 @@ export function runRulePacksOnContent(
 ): NormalizedDiagnostic[] {
   if (packs.length === 0) return [];
   const posixPath = toPosixPath(filePath);
+  const isTestOrBench = /(?:^|\/)(?:__tests__|tests?|spec|benchmarks?|fixtures?|e2e)\/|(?:\.test\.|\.spec\.|_test\.)/i.test(posixPath);
+  const isScannerSelfFile = /(?:^|\/)(?:sast\/(?:builtin-rules|secret-registry|ast-queries|ast-grep-runner|rule-packs)|audit\/(?:extended-detectors|variant-hunter|taint-tracker|passive-dast-headers|universal-domain-scanners|llm-security-scanner))\.ts$/i.test(posixPath);
+  if (isTestOrBench || isScannerSelfFile) return [];
   const dotIdx = posixPath.lastIndexOf('.');
   const ext = dotIdx >= 0 ? posixPath.slice(dotIdx).toLowerCase() : '';
   const lines = content.split(/\r?\n/);
@@ -116,10 +119,23 @@ export function runRulePacksOnContent(
         continue;
       }
 
+      let inBlockComment = false;
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i] ?? '';
         const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('#')) continue;
+        if (inBlockComment) {
+          if (trimmed.includes('*/')) inBlockComment = false;
+          continue;
+        }
+        if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('*')) continue;
+        if (trimmed.startsWith('/*')) {
+          if (!trimmed.includes('*/')) inBlockComment = true;
+          continue;
+        }
+        // Skip metadata/rule-description string literals (`message:`, `title:`, `body:`, `pattern:`, `suggestion:`)
+        if (/^(?:title|message|body|description|pattern|suggestion|recommendation)\s*:\s*['"`]/i.test(trimmed)) {
+          continue;
+        }
         if (!regex.test(line)) continue;
         if (excludeRegex && excludeRegex.test(line)) continue;
 

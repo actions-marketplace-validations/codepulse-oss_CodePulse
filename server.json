@@ -1,18 +1,18 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.codepulse-oss/codepulse",
-  "description": "Closed-loop AI code review, 36-language Tree-sitter AST + TypeScript semantic graph, multi-language SAST, 57 full-parity MCP tools, Pre-Edit AI Guardrail, Repo Constitution, Red-to-Green verification, and watch daemon.",
+  "description": "Closed-loop AI code review, 36-language Tree-sitter AST + TypeScript semantic graph, multi-language SAST, 63 full-parity MCP tools, Pre-Edit AI Guardrail, Repo Constitution, Red-to-Green verification, and watch daemon.",
   "status": "active",
   "repository": {
     "url": "https://github.com/codepulse-oss/CodePulse",
     "source": "github"
   },
-  "version": "3.4.1",
+  "version": "3.4.4",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@codepulse-oss/cli",
-      "version": "3.4.1",
+      "version": "3.4.4",
       "transport": {
         "type": "stdio"
       },

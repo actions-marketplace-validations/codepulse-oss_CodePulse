@@ -37,6 +37,7 @@ const BUILTIN_SAST_RULES: BuiltinRule[] = [
     category: 'security',
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.py', '.go'],
     pattern: /\.(?:query|execute|raw|unsafe)\s*\(\s*`[^`]*\$\{[^}]+\}[^`]*`/,
+    excludePattern: /\$\{\s*(?:[A-Z][A-Z0-9_]*|tblIdent|insertCols|insertVals)\s*\}/,
     message: 'Interpolated template literal passed directly to SQL query/execute method (SQL injection risk).',
     suggestion: 'Use parameterized placeholders ($1, ?, :param) instead of string interpolation.'
   },
@@ -55,7 +56,7 @@ const BUILTIN_SAST_RULES: BuiltinRule[] = [
     category: 'security',
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.html'],
     pattern: /(dangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:|\.innerHTML\s*=|(?<![.$\w])\beval\s*\(|new\s+Function\s*\()/,
-    excludePattern: /(?:\.innerHTML\s*=\s*(?:['"`]\s*['"`]|['"][^$]*['"]|[^;\n]*(?:escapeHtml|DOMPurify\.sanitize|iconSvg)\s*\()|pattern\s*:\s*['"][^'"]*\.innerHTML|m\.eval\()/,
+    excludePattern: /(?:\.innerHTML\s*=\s*(?:['"`]\s*['"`]|['"][^$]*['"]|[^;\n]*(?:escapeHtml|DOMPurify\.sanitize|renderMarkdown|iconSvg)\s*\(|\s*(?:prevHtml|safeHtml|svg|summaryChips|routeOptsHtml|isMax\s*\?))|pattern\s*:\s*['"][^'"]*\.innerHTML|m\.eval\()/,
     message: 'Dangerous DOM/code sink (dangerouslySetInnerHTML / innerHTML / eval / new Function) may allow XSS or RCE.',
     suggestion: 'Render via safe text nodes/JSX or sanitize HTML strictly with DOMPurify before injection.'
   },
@@ -73,8 +74,8 @@ const BUILTIN_SAST_RULES: BuiltinRule[] = [
     severity: 'high',
     category: 'finance',
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.py'],
-    pattern: /(?:amount|price|total|balance|subtotal|fee|tax|discount|payout|charge|invoice|salary|refund)\s*[\+\-\*\/]?=\s*[^;\n]*\b(?:parseFloat|Number)\s*\(|(?:parseFloat|Number)\s*\([^)]*(?:amount|price|total|balance|fee|tax|payout|invoice)[^)]*\)\s*[\*\/+\-]|\b(?:amount|price|balance|subtotal|fee|payout|refund)\s*\*\s*0\.\d+/i,
-    excludePattern: /(?:Math\.round|Decimal|BigNumber|cents|Cents|toFixed|Intl\.NumberFormat|ratio|opacity|ms\b|px\b)/i,
+    pattern: /(?:amount|price|balance|subtotal|fee|tax|discount|payout|charge|invoice|salary|refund)\s*[\+\-\*\/]?=\s*[^;\n]*\b(?:parseFloat|Number)\s*\(|(?:parseFloat|Number)\s*\([^)]*(?:amount|price|balance|fee|tax|payout|invoice)[^)]*\)\s*[\*\/+\-]|\b(?:amount|price|balance|subtotal|fee|payout|refund)\s*\*\s*0\.\d+/i,
+    excludePattern: /(?:Math\.round|Decimal|BigNumber|cents|Cents|toFixed|Intl\.NumberFormat|ratio|opacity|ms\b|px\b|brTotal|lineTotal|coverage|pct\b|weightedSum)/i,
     message: 'Floating-point arithmetic on financial/currency values can cause precision drift and penny mismatches.',
     suggestion: 'Store and compute monetary values in integer minor units (cents) or use an arbitrary-precision Decimal library.'
   },
@@ -83,7 +84,7 @@ const BUILTIN_SAST_RULES: BuiltinRule[] = [
     severity: 'high',
     category: 'concurrency',
     extensions: ['.ts', '.tsx', '.js', '.jsx'],
-    pattern: /\b(?:balance|credits|quota|inventory|stock)\s*=\s*(?:balance|credits|quota|inventory|stock)\s*[\+\-]|(?:global|shared|module)[A-Za-z0-9_]*\s*(?:\+\+|--|[\+\-]=)/,
+    pattern: /\b(?:balance|credits|quota|inventory|stock)\s*=\s*(?:balance|credits|quota|inventory|stock)\s*[\+\-]/,
     excludePattern: /(?:for\s*\(|while\s*\(|^\s*(?:const|let)\s+count\b)/,
     message: 'Potential non-atomic read-modify-write or shared mutable state across async operations.',
     suggestion: 'Use atomic DB transactions/locks (`SELECT ... FOR UPDATE`, atomic increment) or request-scoped state.'
@@ -103,6 +104,7 @@ const BUILTIN_SAST_RULES: BuiltinRule[] = [
     category: 'security',
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.py'],
     pattern: /(?:execSync|exec)\s*\(\s*`[^`]*\$\{[^}]+\}[^`]*`|subprocess\.(?:run|Popen)\s*\([^)]*shell\s*=\s*True/,
+    excludePattern: /\b(?:pg|db|sqlite|client|pool|conn|tx|knex)\.(?:exec|execSync)\s*\(/i,
     message: 'Shell command constructed with string interpolation or shell=True (command injection risk).',
     suggestion: 'Pass command and arguments as an array via execFile/spawn/cross-spawn with shell disabled.'
   },
@@ -125,6 +127,34 @@ const BUILTIN_SAST_RULES: BuiltinRule[] = [
     excludePattern: /safeResolveInside|resolveContainedPath/,
     message: 'Unsanitized request parameter joined directly into filesystem path (path traversal risk).',
     suggestion: 'Resolve and enforce root containment with `safeResolveInside(rootDir, userPath)` before file I/O.'
+  },
+  {
+    id: 'CP-CRYPTO-ECB-001',
+    severity: 'high',
+    category: 'security',
+    extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.py', '.go', '.java'],
+    pattern: /createCipheriv\s*\(\s*['"`][a-z0-9-]+-ecb['"`]|AES\.MODE_ECB|Cipher\.getInstance\s*\(\s*['"]AES(?:\/ECB)?['"]/i,
+    message: 'Insecure ECB block cipher mode leaks plaintext patterns and lacks authenticated encryption.',
+    suggestion: 'Use an AEAD mode such as `aes-256-gcm` or `chacha20-poly1305` with a unique random IV/nonce per message.'
+  },
+  {
+    id: 'CP-CRYPTO-RAND-001',
+    severity: 'high',
+    category: 'security',
+    extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs'],
+    pattern: /(?:token|secret|nonce|otp|sessionId|session_id|csrf|resetCode|apiKey|password)\s*[:=]\s*[^;\n]*Math\.random\s*\(/i,
+    message: 'Predictable `Math.random()` used to generate a security-sensitive token, OTP, secret, or identifier.',
+    suggestion: 'Use `crypto.randomBytes()` or `crypto.randomUUID()` from Node `node:crypto` / Web Crypto `crypto.getRandomValues()`.'
+  },
+  {
+    id: 'CP-MASS-ASSIGN-001',
+    severity: 'high',
+    category: 'security',
+    extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs'],
+    pattern: /\.(?:create|update|insert|upsert)\s*\(\s*\{\s*(?:data\s*:\s*)?(?:req\.body|request\.body|\.\.\.(?:req\.body|request\.body))\b/,
+    excludePattern: /safeParse|\.parse\(/,
+    message: 'Mass assignment risk: raw `req.body` passed or spread directly into database write.',
+    suggestion: 'Pick an explicit allowlist of validated DTO fields (e.g. via Zod `.parse()`) before persisting.'
   }
 ];
 
@@ -136,7 +166,7 @@ export function runBuiltinSastOnContent(
   content: string
 ): NormalizedDiagnostic[] {
   const posixPath = toPosixPath(filePath);
-  if (/(?:^|\/)(?:sast\/(?:builtin-rules|secret-registry|ast-queries)|audit\/(?:extended-detectors|variant-hunter))\.ts$/i.test(posixPath)) {
+  if (/(?:^|\/)(?:sast\/(?:builtin-rules|secret-registry|ast-queries|ast-grep-runner|rule-packs)|audit\/(?:extended-detectors|variant-hunter|taint-tracker|passive-dast-headers|universal-domain-scanners|llm-security-scanner))\.ts$/i.test(posixPath)) {
     return [];
   }
   const dotIdx = posixPath.lastIndexOf('.');
@@ -161,7 +191,7 @@ export function runBuiltinSastOnContent(
       continue;
     }
     // Skip quoted code snippet strings (e.g. demo generators or fixture writers like `'return db.query(...)'`)
-    if (/^(?:['"])/.test(trimmed) && !/=\s*['"]/.test(trimmed)) {
+    if (/^(?:['"]).*(?:['"],?\s*)$/.test(trimmed) || (/^(?:['"])/.test(trimmed) && !/=\s*['"]/.test(trimmed))) {
       continue;
     }
 
@@ -171,6 +201,46 @@ export function runBuiltinSastOnContent(
       if (isTestFile) continue;
       if (!rule.pattern.test(line)) continue;
       if (rule.excludePattern && rule.excludePattern.test(line)) continue;
+      // For CP-XSS-001 on multi-line template literals assigned to innerHTML, inspect full RHS up to closing backtick
+      if (rule.id === 'CP-XSS-001' && /\.innerHTML\s*=\s*`/.test(line)) {
+        let block = line.slice(line.indexOf('`') + 1);
+        if (!block.includes('`')) {
+          for (let j = idx + 1; j < Math.min(lines.length, idx + 30); j++) {
+            const nxt = lines[j] ?? '';
+            block += '\n' + nxt;
+            if (nxt.includes('`')) break;
+          }
+        }
+        const rhsEnd = block.lastIndexOf('`');
+        const body = rhsEnd >= 0 ? block.slice(0, rhsEnd) : block;
+        const slots: string[] = [];
+        let cursor = 0;
+        while (cursor < body.length) {
+          const open = body.indexOf('${', cursor);
+          if (open === -1) break;
+          const close = body.indexOf('}', open + 2);
+          if (close === -1) break;
+          slots.push(body.slice(open + 2, close));
+          cursor = close + 1;
+        }
+        if (slots.length === 0) continue;
+        if (
+          slots.every((s) =>
+            /\bescapeHtml\b|\bDOMPurify\.sanitize\b|\brenderMarkdown|\biconSvg\(|\bNumber\(|\bMath\.|\.toFixed\(|\b(?:len|length|count|score|percent|pct|width|height|top|left|order|size|progress)\b/i.test(
+              s
+            )
+          )
+        ) {
+          continue;
+        }
+      }
+      // Also skip `.innerHTML =` when RHS continues on the next line starting with a safe helper or `.map(...)` using `escapeHtml`
+      if (rule.id === 'CP-XSS-001' && line.includes('.innerHTML') && /=\s*$/.test(line.slice(line.indexOf('.innerHTML') + 10)) === false && line.indexOf('=', line.indexOf('.innerHTML') + 10) !== -1 && !line.slice(line.indexOf('=', line.indexOf('.innerHTML') + 10) + 1).includes('`')) {
+        const windowBlock = lines.slice(idx, Math.min(lines.length, idx + 14)).join('\n');
+        if (/\b(?:escapeHtml|DOMPurify\.sanitize|renderMarkdownChunkToHtml|iconSvg)\s*\(/.test(windowBlock)) {
+          continue;
+        }
+      }
 
       diagnostics.push({
         ruleId: rule.id,

@@ -28,12 +28,12 @@ codepulse-review:
     CODEPULSE_AI_MODEL: $[[ inputs.ai_model ]]
   script:
     - apt-get update && apt-get install -y --no-install-recommends git ca-certificates
-    - npx -y @codepulse-oss/cli@3.4.1 review --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-origin/main}" --to "HEAD" --mode "$[[ inputs.mode ]]" --format sarif --out codepulse.sarif || true
+    - npx -y @codepulse-oss/cli@3.4.4 review --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-origin/main}" --to "HEAD" --mode "$[[ inputs.mode ]]" --format sarif --out codepulse.sarif || true
     - |
       if [ "$[[ inputs.fail_on_blocker ]]" = "true" ]; then
-        npx -y @codepulse-oss/cli@3.4.1 review --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-origin/main}" --to "HEAD" --mode "$[[ inputs.mode ]]" --wait --json > codepulse-result.json
+        npx -y @codepulse-oss/cli@3.4.4 review --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-origin/main}" --to "HEAD" --mode "$[[ inputs.mode ]]" --wait --json > codepulse-result.json
       else
-        npx -y @codepulse-oss/cli@3.4.1 review --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-origin/main}" --to "HEAD" --mode "$[[ inputs.mode ]]" --json > codepulse-result.json || true
+        npx -y @codepulse-oss/cli@3.4.4 review --from "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-origin/main}" --to "HEAD" --mode "$[[ inputs.mode ]]" --json > codepulse-result.json || true
       fi
   artifacts:
     when: always

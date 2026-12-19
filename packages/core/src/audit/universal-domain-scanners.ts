@@ -203,19 +203,18 @@ export async function runUniversalDomainScanners(
       }
 
       // CP-WEBHOOK-UNVERIFIED
-      const isWebhookFile =
-        /webhook/i.test(rel) ||
-        /(?:app|router)\.\s*post\s*\(\s*['"`][^'"`]*webhook[^'"`]*['"`]/i.test(content);
+      const webhookRouteMatch = /(?:app|router)\.\s*post\s*\(\s*['"`][^'"`]*webhook[^'"`]*['"`]/i.exec(content);
+      const isWebhookFile = /webhook/i.test(rel) || Boolean(webhookRouteMatch);
       if (isWebhookFile) {
         const hasSigVerify =
-          /\b(?:constructEvent|constructEventAsync|verifyWebhook|verifyWebhookSignature|Webhook\s*\(|timingSafeEqual|createHmac|verifySignature|svix-signature|stripe-signature|x-hub-signature|x-shopify-hmac|clerk-signature|paymob)/i.test(
+          /\b(?:constructEvent|constructEventAsync|verifyWebhook|verifyWebhookSignature|verifyGitHubWebhookSignature|Webhook\s*\(|timingSafeEqual|createHmac|verifySignature|svix-signature|stripe-signature|x-hub-signature|x-shopify-hmac|clerk-signature|paymob)/i.test(
             content
-          ) && /\b(?:constructEvent|verify|timingSafeEqual|createHmac)\b/i.test(content);
+          ) && /\b(?:constructEvent|verify|verifyWebhookSignature|verifyGitHubWebhookSignature|timingSafeEqual|createHmac)\b/i.test(content);
         const mutatesOrProcesses =
           /\b(?:export\s+async\s+function\s+POST|(?:app|router)\.post)\b/.test(content) &&
           /\b(?:prisma|db|supabase|update|insert|create|delete|status|paid|subscription|order)\b/i.test(content);
         if (mutatesOrProcesses && !hasSigVerify) {
-          const m = /\b(?:export\s+async\s+function\s+POST|(?:app|router)\.post)\b/.exec(content);
+          const m = webhookRouteMatch ?? /\b(?:export\s+async\s+function\s+POST|(?:app|router)\.post)\b/.exec(content);
           const ln = m ? lineAt(content, m.index) : 1;
           findings.push(
             makeFinding({

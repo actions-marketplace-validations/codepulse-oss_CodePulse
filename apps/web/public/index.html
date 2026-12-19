@@ -1208,8 +1208,9 @@
               </select>
               <button type="button" id="activateAiProfileBtn" class="btn btn-xs btn-secondary" onclick="activateAiProfileUi(document.getElementById('aiProfileSelect').value, this)" data-i18n="btnActivateProfile" data-tip="Switch to the selected saved profile">Activate</button>
               <button type="button" id="cloneAiProfileBtn" class="btn btn-xs btn-ghost" onclick="cloneAiProfileUi()" data-tip="Duplicate this profile as a starting point">Clone</button>
-              <button type="button" id="deleteAiProfileBtn" class="btn btn-xs btn-ghost" onclick="deleteAiProfileUi(this)" data-tip="Remove the selected saved profile">Delete</button>
+              <button type="button" id="deleteAiProfileBtn" class="btn btn-xs btn-ghost" style="color:var(--red,#ef4444);border:1px solid rgba(239,68,68,0.35)" onclick="deleteAiProfileUi(this)" data-tip="Remove the selected saved profile">Delete</button>
             </div>
+            <div id="savedAiProfilesList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
             <div class="row-gap">
               <button type="button" id="detectLocalModelsBtn" class="btn btn-sm btn-secondary" onclick="detectLocalModelsUi(this)" data-i18n="btnDetectLocalModels" data-tip="Scan localhost ports for running Ollama, LM Studio, llama.cpp, or Jan models">Detect Local Models</button>
               <span class="muted">Checks ports <code>11434 · 1234 · 8080 · 1337</code> automatically</span>
@@ -1259,7 +1260,7 @@
               <input type="text" id="dialBaseUrl" placeholder="http://127.0.0.1:11434/v1" />
             </label>
             <label><span data-i18n="lblApiKeyEnc">API Key (Encrypted Locally — not needed for Pollinations / Ollama / LM Studio)</span>
-              <input type="password" id="dialApiKey" data-i18n-placeholder="phApiKey" placeholder="Paste API key..." />
+              <input type="password" id="dialApiKey" data-i18n-placeholder="phApiKey" placeholder="Paste new API key to save securely..." />
             </label>
             <details class="advanced-ai-details">
               <summary class="clickable muted" style="font-size:12px;font-weight:600;padding:4px 0">Primary / Verifier Routing, Failover &amp; Token Limits</summary>
@@ -1692,6 +1693,10 @@
             <details id="diagnosticsFlightRecorderPanel" class="diagnostics-drawer">
               <summary>Diagnostics &amp; Live Activity Log (Flight Recorder · Redacted Local NDJSON)</summary>
               <div class="form-stack" style="gap:8px">
+                <div id="flightHealthBanner" class="card" style="padding:8px 10px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <span id="flightHealthText" class="muted">Health: Checking...</span>
+                  <button type="button" id="flightCopyIssueBtn" class="btn btn-xs btn-secondary hidden">Copy Issue Report</button>
+                </div>
                 <div class="muted mono" style="font-size:11px">Log dir: <span id="flightLogDirPath">Resolving...</span></div>
                 <div class="row-gap" style="justify-content:space-between;flex-wrap:wrap">
                   <div id="flightFilterChips" class="row-gap" style="gap:4px">
@@ -1700,6 +1705,8 @@
                     <button type="button" class="btn btn-xs btn-ghost" data-fsrc="api">API</button>
                     <button type="button" class="btn btn-xs btn-ghost" data-fsrc="scan">Scan</button>
                     <button type="button" class="btn btn-xs btn-ghost" data-fsrc="ai">AI</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="ipc">IPC</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-fsrc="system">System</button>
                     <button type="button" class="btn btn-xs btn-ghost" data-fsrc="errors">Errors</button>
                   </div>
                   <input type="text" id="flightSearchInput" placeholder="Search logs..." style="max-width:190px;padding:4px 8px;font-size:11px" />

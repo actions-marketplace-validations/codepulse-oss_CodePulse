@@ -872,10 +872,46 @@ export function renderAiProfileSelectors(): void {
     const el = document.getElementById(id) as HTMLSelectElement | null;
     if (el) {
       el.innerHTML =
-        (id === 'launcherAiSelect' ? '<option value="">Active Vault (Default)</option>' : '') + optsHtml;
+        id === 'launcherAiSelect'
+          ? '<option value="">Active Vault (Default)</option>' +
+            state.aiProfiles
+              .map(
+                (p) =>
+                  `<option value="${escapeHtml(p.id)}" ${p.id === state.activeProfileId ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.provider)}/${escapeHtml(p.model)})</option>`
+              )
+              .join('')
+          : optsHtml;
       el.value = state.activeProfileId || '';
     }
   });
+  const delBtn = document.getElementById('deleteAiProfileBtn') as HTMLButtonElement | null;
+  if (delBtn) {
+    const selVal = (document.getElementById('aiProfileSelect') as HTMLSelectElement | null)?.value || state.activeProfileId || '';
+    delBtn.disabled = !selVal;
+  }
+  const listWrap = document.getElementById('savedAiProfilesList');
+  if (listWrap) {
+    if (state.aiProfiles.length === 0) {
+      listWrap.innerHTML = '<div class="muted" style="font-size:12px">No saved named profiles yet. Save one below to switch or delete anytime.</div>';
+    } else {
+      listWrap.innerHTML = state.aiProfiles
+        .map((p) => {
+          const isActive = p.id === state.activeProfileId;
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border-subtle,rgba(148,163,184,0.22));border-radius:8px;font-size:12px">
+            <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+              <strong>${escapeHtml(p.name)}</strong>
+              <span class="muted"> · ${escapeHtml(p.provider)}/${escapeHtml(p.model)}</span>
+              ${isActive ? ' <span class="pill pill-sm pill-ok">ACTIVE</span>' : ''}
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              ${isActive ? '' : `<button type="button" class="btn btn-xs btn-secondary" onclick="activateAiProfileUi('${escapeHtml(p.id)}', this)">Activate</button>`}
+              <button type="button" class="btn btn-xs btn-ghost" style="color:var(--red,#ef4444);border:1px solid rgba(239,68,68,0.35)" onclick="deleteAiProfileUi(this, '${escapeHtml(p.id)}')">Delete</button>
+            </div>
+          </div>`;
+        })
+        .join('');
+    }
+  }
   const verifierSel = document.getElementById('launcherVerifierSelect') as HTMLSelectElement | null;
   if (verifierSel) {
     const prevVer = verifierSel.value;
@@ -916,6 +952,8 @@ export function renderAiProfileSelectors(): void {
 }
 
 export function onSelectAiProfileInSettings(profileId: string): void {
+  const delBtn = document.getElementById('deleteAiProfileBtn') as HTMLButtonElement | null;
+  if (delBtn) delBtn.disabled = !profileId;
   const p = state.aiProfiles.find((x) => x.id === profileId);
   if (!p) return;
   const setVal = (id: string, v: string | number) => {

@@ -188,6 +188,9 @@ export async function resolveGitHubAuth(
   }
 
   // Fallback to GitHub CLI (`gh auth token`) on local dev machines with a 60s TTL cache
+  if (process.env.CODEPULSE_DISABLE_GH_CLI === '1') {
+    return null;
+  }
   const now = Date.now();
   if (ghCliTokenCache && now - ghCliTokenCache.cachedAt < GH_CLI_TOKEN_TTL_MS) {
     return { mode: 'gh_cli', token: ghCliTokenCache.token };

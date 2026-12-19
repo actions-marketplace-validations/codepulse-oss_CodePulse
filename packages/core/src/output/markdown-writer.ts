@@ -58,10 +58,35 @@ export function renderReviewMarkdown(
   lines.push(`- **Verdict:** \`${output.verdict.toUpperCase()}\` | **Merge Gate:** \`${gateBadge}\` (${output.merge_gate.blockers_count} Critical, ${output.merge_gate.high_count} High)`);
   if (output.pipelineMetrics) {
     const pm = output.pipelineMetrics;
-    lines.push(`- **4-Stage Pipeline:** \`${pm.stagesCompleted}/4 stages\` | **AI-Audited Files:** \`${pm.filesAuditedByAi}/${pm.totalEligibleFiles}\` | **Tokens Used:** \`${pm.actualTokensUsed.toLocaleString()}\` | **Agent-2 Verified / Refuted:** \`${pm.agent2VerifiedCount} / ${pm.agent2RefutedCount}\`${pm.budgetWarning ? ` | **Budget Notice:** ${pm.budgetWarning}` : ''}`);
+    const totalStages = pm.stagesTotal ?? Math.max(7, pm.stagesCompleted);
+    const scanStateLabel = pm.scanStatus ? ` | **Scan Status:** \`${pm.scanStatus.toUpperCase()}\`` : '';
+    const skipLabel = pm.filesSkippedBuildVendor ? ` | **Skipped (build/vendor):** \`${pm.filesSkippedBuildVendor}\`` : '';
+    const dedupLabel = pm.deduplicatedCount ? ` | **Deduplicated:** \`${pm.deduplicatedCount}\`` : '';
+    const fwLabel = pm.frameworkDetected ? ` | **Stack:** \`${pm.frameworkDetected}\`` : '';
+    lines.push(
+      `- **${totalStages}-Stage Pipeline:** \`${pm.stagesCompleted}/${totalStages} stages\`${scanStateLabel}${fwLabel} | **AI-Audited Files:** \`${pm.filesAuditedByAi}/${pm.totalEligibleFiles}\`${skipLabel}${dedupLabel} | **Tokens Used:** \`${pm.actualTokensUsed.toLocaleString()}\` | **Agent-2 Verified / Refuted:** \`${pm.agent2VerifiedCount} / ${pm.agent2RefutedCount}\`${pm.budgetWarning ? ` | **Budget Notice:** ${pm.budgetWarning}` : ''}`
+    );
+    if (pm.partialCoverageWarning) {
+      lines.push(`- **Coverage Notice:** ${pm.partialCoverageWarning}`);
+    }
   }
   lines.push(`- **Generated:** ${ctx.createdAt ?? new Date().toISOString()}`);
   lines.push('');
+  if (output.pipelineMetrics?.executiveHealthScore) {
+    const hs = output.pipelineMetrics.executiveHealthScore;
+    lines.push('## Executive Health Score');
+    lines.push('');
+    lines.push('| Dimension | Score |');
+    lines.push('| --- | ---: |');
+    lines.push(`| **Overall** | **${hs.overall}/100** |`);
+    lines.push(`| Security | ${hs.security}/100 |`);
+    lines.push(`| Privacy / Compliance | ${hs.privacy}/100 |`);
+    lines.push(`| Reliability | ${hs.reliability}/100 |`);
+    lines.push(`| Performance | ${hs.performance}/100 |`);
+    lines.push(`| SEO / GEO | ${hs.seoGeo}/100 |`);
+    lines.push(`| Architecture | ${hs.architecture}/100 |`);
+    lines.push('');
+  }
   lines.push('## Summary');
   lines.push('');
   lines.push(output.summary);
@@ -88,7 +113,7 @@ export function renderReviewMarkdown(
       for (const f of group.items) {
         lines.push(`#### [${f.severity.toUpperCase()}] ${f.title}`);
         lines.push(`- **Location:** \`${f.file}:${f.line_start}${f.line_end !== f.line_start ? `-${f.line_end}` : ''}\`${f.symbol ? ` (\`${f.symbol}\`)` : ''}`);
-        lines.push(`- **Category:** \`${f.category}\` | **Confidence:** ${Math.round(f.confidence * 100)}% | **Status:** \`${f.status}\` | **Source:** \`${f.source}\`${f.cveId ? ` | **CVE:** \`${f.cveId}\`` : ''}${f.cisaKev ? ' | **CISA KEV:** `ACTIVELY EXPLOITED`' : ''}${typeof f.epssScore === 'number' ? ` | **EPSS:** ${(f.epssScore * 100).toFixed(1)}%` : ''}`);
+        lines.push(`- **Category:** \`${f.category}\` | **Confidence:** ${Math.round(f.confidence * 100)}% | **Verification:** \`${f.verificationStatus ?? 'unverified'}\` | **Status:** \`${f.status}\` | **Source:** \`${f.corroborated_by?.length ? f.corroborated_by.join(', ') : f.source}\`${f.cveId ? ` | **CVE:** \`${f.cveId}\`` : ''}${f.cisaKev ? ' | **CISA KEV:** `ACTIVELY EXPLOITED`' : ''}${typeof f.epssScore === 'number' ? ` | **EPSS:** ${(f.epssScore * 100).toFixed(1)}%` : ''}`);
         lines.push(`- **Blast Radius Risk:** ${f.blast_radius.risk_score}/100${f.blast_radius.direct_callers.length ? ` | Callers: ${f.blast_radius.direct_callers.slice(0, 4).join(', ')}` : ''}`);
         lines.push('');
         lines.push(f.body);
@@ -112,11 +137,11 @@ export function renderReviewMarkdown(
     }
   }
 
-  // Mermaid impact graph if impacted files exist
-  const impactedEdges = output.findings
+  // Deduplicated Mermaid impact graph: one stable node ID per normalized file path, unique edges only
+  const impactedFindings = output.findings
     .filter((f) => f.blast_radius.impacted_files.length > 0)
-    .slice(0, 8);
-  if (impactedEdges.length > 0) {
+    .slice(0, 12);
+  if (impactedFindings.length > 0) {
     lines.push('## Blast Radius Map');
     lines.push('');
     lines.push('```mermaid');
@@ -130,13 +155,33 @@ export function renderReviewMarkdown(
         .replace(/\(/g, '&#40;')
         .replace(/\)/g, '&#41;')
         .replace(/;/g, ',');
-    impactedEdges.forEach((f, idx) => {
-      const srcId = `F${idx}`;
-      lines.push(`  ${srcId}["${safeMmd(f.file)}"]`);
-      f.blast_radius.impacted_files.slice(0, 3).forEach((imp, j) => {
-        lines.push(`  ${srcId} --> D${idx}_${j}["${safeMmd(imp)}"]`);
-      });
-    });
+    const nodeIds = new Map<string, string>();
+    const emittedNodes = new Set<string>();
+    const emittedEdges = new Set<string>();
+    const getNodeId = (rawPath: string): string => {
+      const norm = rawPath.replace(/\\/g, '/');
+      let id = nodeIds.get(norm);
+      if (!id) {
+        id = `N${nodeIds.size}`;
+        nodeIds.set(norm, id);
+      }
+      if (!emittedNodes.has(id)) {
+        emittedNodes.add(id);
+        lines.push(`  ${id}["${safeMmd(norm)}"]`);
+      }
+      return id;
+    };
+    for (const f of impactedFindings) {
+      const srcId = getNodeId(f.file);
+      for (const imp of f.blast_radius.impacted_files.slice(0, 3)) {
+        const dstId = getNodeId(imp);
+        if (srcId === dstId) continue;
+        const edgeKey = `${srcId}->${dstId}`;
+        if (emittedEdges.has(edgeKey)) continue;
+        emittedEdges.add(edgeKey);
+        lines.push(`  ${srcId} --> ${dstId}`);
+      }
+    }
     lines.push('```');
     lines.push('');
   }

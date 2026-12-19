@@ -1191,6 +1191,7 @@ function connectWs(): void {
   const ws = new WebSocket(`${proto}//${location.host}/ws${tokenParam}`);
   activeWsSocket = ws;
   ws.onmessage = (ev) => {
+    let isLifecycleEvent = false;
     try {
       const parsed = JSON.parse(ev.data) as {
         type: string;
@@ -1202,6 +1203,11 @@ function connectWs(): void {
         concurrency?: number;
         pendingPrs?: Array<Record<string, unknown>>;
       };
+      isLifecycleEvent =
+        parsed.type === 'job_created' ||
+        parsed.type === 'job_completed' ||
+        parsed.type === 'job_failed' ||
+        parsed.type === 'job_cancelled';
       if (parsed.type === 'pr_updates_detected') {
         renderPendingPrBanner(parsed.pendingPrs || []);
         const count = Array.isArray(parsed.pendingPrs) ? parsed.pendingPrs.length : 0;
@@ -1267,7 +1273,9 @@ function connectWs(): void {
     if (state.wsRefreshTimer) clearTimeout(state.wsRefreshTimer);
     state.wsRefreshTimer = setTimeout(() => {
       void refreshJobs();
-      void refreshHealth();
+      if (isLifecycleEvent) {
+        void refreshHealth();
+      }
     }, 300);
   };
   ws.onclose = () => {
@@ -2043,9 +2051,15 @@ win.onLauncherVerifierChanged = async () => {
   await win.refreshPreFlightEstimate();
 };
 
-win.deleteAiProfileUi = async (btnEl?: HTMLElement | null) => {
-  const id = (document.getElementById('aiProfileSelect') as HTMLSelectElement | null)?.value;
+win.deleteAiProfileUi = async (btnEl?: HTMLElement | null, profileIdOverride?: string) => {
+  const id = (profileIdOverride || (document.getElementById('aiProfileSelect') as HTMLSelectElement | null)?.value || '').trim();
   if (!id) return showToast('info', 'Select a named profile first.');
+  const target = state.aiProfiles.find((p) => p.id === id);
+  const ok = await safeConfirmDialog(
+    `Delete saved AI profile "${target?.name || id}" and remove its stored profile key?`,
+    { title: 'Delete AI Profile', confirmText: 'Delete Profile', danger: true }
+  );
+  if (!ok) return;
   await withButtonLoading(btnEl, async () => {
     const res = await api<{ profiles?: typeof state.aiProfiles; activeProfileId?: string; error?: string }>(
       `/api/ai/profiles/${encodeURIComponent(id)}`,
@@ -2056,7 +2070,7 @@ win.deleteAiProfileUi = async (btnEl?: HTMLElement | null) => {
     state.activeProfileId = res.activeProfileId || '';
     renderAiProfileSelectors();
     await Promise.all([refreshHealth(), loadSettings()]);
-    showToast('ok', 'Deleted AI profile.');
+    showToast('ok', `Deleted AI profile "${target?.name || id}".`);
   });
 };
 

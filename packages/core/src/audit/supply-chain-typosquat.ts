@@ -15,7 +15,9 @@ const TOP_NPM_PACKAGES = [
   'cors', 'helmet', 'multer', 'nodemailer', 'ws', 'socket.io', 'graphql', 'apollo-server', 'stripe', 'openai',
   'anthropic', 'langchain', 'esbuild', 'vite', 'webpack', 'rollup', 'playwright', 'puppeteer', 'cheerio',
   'undici', 'node-fetch', 'got', 'supertest', 'ajv', 'yup', 'joi', 'class-validator', 'ramda', 'immutable',
-  'zustand', 'redux', 'mobx', 'jquery', 'bootstrap', 'three', 'echarts', 'd3', 'sharp', 'exceljs', 'fflate'
+  'zustand', 'redux', 'mobx', 'jquery', 'bootstrap', 'three', 'echarts', 'd3', 'sharp', 'exceljs', 'fflate',
+  'oxlint', 'oxc-resolver', 'oxc-parser', 'biome', 'tsup', 'svelte', 'astro', 'nuxt', 'remix', 'elysia',
+  'kysely', 'valibot', 'sqlite-vec', 'z3-solver', 'recheck', 'satori', 'graphology', 'sigma', 'culori', 'croner'
 ];
 
 const TOP_PYPI_PACKAGES = [

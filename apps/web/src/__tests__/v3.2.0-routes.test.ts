@@ -72,9 +72,24 @@ test('v3.2.0 routes: safe interactive terminal, credits registry, test-suite mod
     const repoId = (repoRes.json() as { repo: { id: string } }).repo.id;
 
     // GitHub 401 uses GITHUB_AUTH_REQUIRED (never CODEPULSE_AUTH_REQUIRED)
-    const gh401 = await srv.app.inject({ method: 'GET', url: '/api/github/repos' });
-    assert.equal(gh401.statusCode, 401);
-    assert.equal((gh401.json() as { errorCode?: string }).errorCode, 'GITHUB_AUTH_REQUIRED');
+    const prevGhToken = process.env.GITHUB_TOKEN;
+    const prevGhAppId = process.env.GITHUB_APP_ID;
+    const prevGhAppKey = process.env.GITHUB_APP_PRIVATE_KEY;
+    const prevDisableGhCli = process.env.CODEPULSE_DISABLE_GH_CLI;
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.GITHUB_APP_ID;
+    delete process.env.GITHUB_APP_PRIVATE_KEY;
+    process.env.CODEPULSE_DISABLE_GH_CLI = '1';
+    try {
+      const gh401 = await srv.app.inject({ method: 'GET', url: '/api/github/repos' });
+      assert.equal(gh401.statusCode, 401);
+      assert.equal((gh401.json() as { errorCode?: string }).errorCode, 'GITHUB_AUTH_REQUIRED');
+    } finally {
+      if (prevGhToken === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = prevGhToken;
+      if (prevGhAppId === undefined) delete process.env.GITHUB_APP_ID; else process.env.GITHUB_APP_ID = prevGhAppId;
+      if (prevGhAppKey === undefined) delete process.env.GITHUB_APP_PRIVATE_KEY; else process.env.GITHUB_APP_PRIVATE_KEY = prevGhAppKey;
+      if (prevDisableGhCli === undefined) delete process.env.CODEPULSE_DISABLE_GH_CLI; else process.env.CODEPULSE_DISABLE_GH_CLI = prevDisableGhCli;
+    }
 
     // Interactive Terminal allowlist + execution + injection block
     const presetsRes = await srv.app.inject({ method: 'GET', url: '/api/terminal/presets' });

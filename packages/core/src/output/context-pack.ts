@@ -25,7 +25,9 @@ export const DEFAULT_PROJECT_IGNORE_DIRS = new Set([
   ...IGNORED_WALK_DIRS,
   '.nuxt',
   '.output',
-  '.vercel'
+  '.vercel',
+  '_astro',
+  '_next'
 ]);
 
 const SKIP_BINARY_OR_LOCK_EXTS = new Set([
@@ -48,19 +50,37 @@ const SKIP_LOCK_BASENAMES = new Set([
   'thumbs.db'
 ]);
 
-function isExcludedRelPath(rel: string): boolean {
+export interface DiscoverFilesOptions {
+  /** When true, include compiled/build/vendor directories (`_astro/`, `dist/`, `build/`, etc.) and hashed chunks. */
+  includeBuildArtifacts?: boolean;
+}
+
+export interface DiscoverFilesStatsResult {
+  files: string[];
+  skippedBuildArtifactsCount: number;
+}
+
+function isExcludedRelPath(rel: string, options?: DiscoverFilesOptions): boolean {
   const clean = toPosixPath(rel).replace(/^\/+/, '');
   if (!clean) return true;
   const parts = clean.split('/');
+  const base = parts[parts.length - 1]!.toLowerCase();
+  if (SKIP_LOCK_BASENAMES.has(base)) return true;
+  const ext = path.posix.extname(base);
+  if (SKIP_BINARY_OR_LOCK_EXTS.has(ext)) return true;
+  if (options?.includeBuildArtifacts) {
+    // Even when opted in, never walk .git or node_modules
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (parts[i] === '.git' || parts[i] === 'node_modules' || parts[i] === '.codepulse') return true;
+    }
+    return false;
+  }
   for (let i = 0; i < parts.length - 1; i++) {
     if (DEFAULT_PROJECT_IGNORE_DIRS.has(parts[i]!)) return true;
   }
-  const base = parts[parts.length - 1]!.toLowerCase();
-  if (SKIP_LOCK_BASENAMES.has(base)) return true;
   if (isIgnoredAssetFile(clean)) return true;
   if (isLinguistExcludedPath(clean)) return true;
-  const ext = path.posix.extname(base);
-  return SKIP_BINARY_OR_LOCK_EXTS.has(ext);
+  return false;
 }
 
 async function buildRepoIgnoreMatcher(safeRoot: string): Promise<ReturnType<typeof ignore>> {
@@ -78,15 +98,18 @@ async function buildRepoIgnoreMatcher(safeRoot: string): Promise<ReturnType<type
 }
 
 /**
- * Deterministically discover ALL eligible project files across Git or plain folders,
- * honoring `.gitignore`, `.codepulseignore`, and standard dependency/build ignore dirs
- * with zero arbitrary 200-file truncation.
+ * Discover eligible project files AND count how many build/vendor/minified artifacts were skipped.
  */
-export async function discoverEligibleProjectFiles(repoPath: string, git?: GitAdapter): Promise<string[]> {
+export async function discoverEligibleProjectFilesWithStats(
+  repoPath: string,
+  git?: GitAdapter,
+  options?: DiscoverFilesOptions
+): Promise<DiscoverFilesStatsResult> {
   const safeRoot = resolveSafeDirectory(repoPath);
   const gitAdapter = git ?? new GitAdapter(safeRoot);
   const ig = await buildRepoIgnoreMatcher(safeRoot);
   const isGit = await gitAdapter.isGitRepo();
+  let skippedBuildArtifactsCount = 0;
 
   if (isGit) {
     const [tracked, untracked] = await Promise.all([
@@ -94,18 +117,30 @@ export async function discoverEligibleProjectFiles(repoPath: string, git?: GitAd
       gitAdapter.listUntrackedFiles().catch(() => [] as string[])
     ]);
     const combined = Array.from(new Set([...tracked, ...untracked]));
-    return combined.filter((rel) => {
+    const files = combined.filter((rel) => {
       const clean = toPosixPath(rel);
-      if (isExcludedRelPath(clean)) return false;
+      if (isExcludedRelPath(clean, options)) {
+        if (!options?.includeBuildArtifacts && (isIgnoredAssetFile(clean) || isLinguistExcludedPath(clean) || clean.split('/').slice(0, -1).some((p) => DEFAULT_PROJECT_IGNORE_DIRS.has(p)))) {
+          skippedBuildArtifactsCount++;
+        }
+        return false;
+      }
       try {
-        return !ig.ignores(clean);
+        if (ig.ignores(clean)) {
+          skippedBuildArtifactsCount++;
+          return false;
+        }
+        return true;
       } catch {
         return true;
       }
     });
+    return { files, skippedBuildArtifactsCount };
   }
 
-  const ignoreGlobs = Array.from(DEFAULT_PROJECT_IGNORE_DIRS).map((d) => `**/${d}/**`);
+  const ignoreGlobs = options?.includeBuildArtifacts
+    ? ['**/.git/**', '**/node_modules/**', '**/.codepulse/**']
+    : Array.from(DEFAULT_PROJECT_IGNORE_DIRS).map((d) => `**/${d}/**`);
   const candidates = await glob(['**/*'], {
     cwd: safeRoot,
     onlyFiles: true,
@@ -113,6 +148,20 @@ export async function discoverEligibleProjectFiles(repoPath: string, git?: GitAd
     followSymbolicLinks: false,
     ignore: ignoreGlobs
   }).catch(() => [] as string[]);
+
+  if (!options?.includeBuildArtifacts) {
+    const allBuildCount = await glob(
+      ['_astro/**', 'dist/**', 'build/**', '.next/**', '.nuxt/**', '.svelte-kit/**', 'out/**', 'coverage/**', 'vendor/**'],
+      {
+        cwd: safeRoot,
+        onlyFiles: true,
+        dot: true,
+        followSymbolicLinks: false,
+        ignore: ['**/node_modules/**', '**/.git/**']
+      }
+    ).catch(() => [] as string[]);
+    skippedBuildArtifactsCount += allBuildCount.length;
+  }
 
   const out: string[] = [];
   for (const rawRel of candidates) {
@@ -122,9 +171,24 @@ export async function discoverEligibleProjectFiles(repoPath: string, git?: GitAd
     } catch {
       // Ignore malformed ignore pattern on unusual filenames
     }
-    if (!isExcludedRelPath(rel)) out.push(rel);
+    if (!isExcludedRelPath(rel, options)) out.push(rel);
+    else if (!options?.includeBuildArtifacts) skippedBuildArtifactsCount++;
   }
-  return out.sort();
+  return { files: out.sort(), skippedBuildArtifactsCount };
+}
+
+/**
+ * Deterministically discover ALL eligible project files across Git or plain folders,
+ * honoring `.gitignore`, `.codepulseignore`, and standard dependency/build ignore dirs
+ * with zero arbitrary 200-file truncation.
+ */
+export async function discoverEligibleProjectFiles(
+  repoPath: string,
+  git?: GitAdapter,
+  options?: DiscoverFilesOptions
+): Promise<string[]> {
+  const res = await discoverEligibleProjectFilesWithStats(repoPath, git, options);
+  return res.files;
 }
 
 async function computeParallelFileStatsBytes(safeRoot: string, files: string[]): Promise<number> {

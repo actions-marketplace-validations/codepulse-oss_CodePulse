@@ -93,12 +93,14 @@ export function registerTelemetryAndStorageRoutes(app: FastifyInstance, ctx: Web
   app.post('/api/telemetry/events', async (request) => {
     const body = (request.body ?? {}) as {
       events?: Array<{
+        ts?: string;
         level?: 'debug' | 'info' | 'warn' | 'error';
         source?: 'ui' | 'api' | 'scan' | 'ai' | 'ipc' | 'system';
         event?: string;
         message?: string;
         detail?: Record<string, unknown>;
       }>;
+      ts?: string;
       level?: 'debug' | 'info' | 'warn' | 'error';
       source?: 'ui' | 'api' | 'scan' | 'ai' | 'ipc' | 'system';
       event?: string;
@@ -116,6 +118,7 @@ export function registerTelemetryAndStorageRoutes(app: FastifyInstance, ctx: Web
       const msg = String(item.message || item.event || '').trim();
       if (!msg) continue;
       recorder.record({
+        ts: item.ts,
         level: item.level || 'info',
         source: item.source || 'ui',
         event: String(item.event || 'UI_EVENT').slice(0, 64),
@@ -125,6 +128,14 @@ export function registerTelemetryAndStorageRoutes(app: FastifyInstance, ctx: Web
       accepted += 1;
     }
     return { ok: true, accepted };
+  });
+
+  app.get('/api/telemetry/anomalies', async () => {
+    const recorder = getFlightRecorder();
+    return {
+      anomalies: recorder.getAnomalies(),
+      healthSnapshot: recorder.getHealthSnapshot()
+    };
   });
 
   app.get('/api/telemetry/flight-recorder', async (request) => {
@@ -138,6 +149,8 @@ export function registerTelemetryAndStorageRoutes(app: FastifyInstance, ctx: Web
     });
     return {
       entries,
+      anomalies: recorder.getAnomalies(),
+      healthSnapshot: recorder.getHealthSnapshot(),
       logDir: recorder.getLogDir()
     };
   });
@@ -160,11 +173,25 @@ export function registerTelemetryAndStorageRoutes(app: FastifyInstance, ctx: Web
       source: q.source,
       level: q.level
     });
-    sendNamedEvent('init', { entries: backlog, logDir: recorder.getLogDir() });
+    sendNamedEvent('init', {
+      entries: backlog,
+      anomalies: recorder.getAnomalies(),
+      healthSnapshot: recorder.getHealthSnapshot(),
+      logDir: recorder.getLogDir()
+    });
     const unsubscribe = recorder.subscribe((ev) => {
-      if (q.source && q.source !== 'all' && ev.source !== q.source) return;
+      if (q.source && q.source !== 'all') {
+        if (q.source === 'errors') {
+          if (ev.level !== 'error' && ev.level !== 'warn') return;
+        } else if (ev.source !== q.source) {
+          return;
+        }
+      }
       if (q.level && q.level !== 'all' && ev.level !== q.level) return;
       sendNamedEvent('log', ev);
+    });
+    const unsubAnom = recorder.subscribeAnomalies((anom) => {
+      sendNamedEvent('anomaly', { anomaly: anom, healthSnapshot: recorder.getHealthSnapshot() });
     });
     const keepAlive = setInterval(() => {
       if (!reply.raw.destroyed && !reply.raw.writableEnded) {
@@ -175,6 +202,7 @@ export function registerTelemetryAndStorageRoutes(app: FastifyInstance, ctx: Web
     request.raw.on('close', () => {
       clearInterval(keepAlive);
       unsubscribe();
+      unsubAnom();
     });
     return reply;
   });

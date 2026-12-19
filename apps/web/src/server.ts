@@ -341,21 +341,34 @@ export async function createCodePulseServer(options: ServerOptions = {}): Promis
       request.body
     );
   });
+  let lastScanFlightMsg = '';
   const unsubQueueWs = queue.subscribe((ev) => {
     const activeJobs = queue.getActiveCount();
     const queuedJobs = queue.getPendingCount();
     const concurrency = queue.concurrency;
     const evType = (ev as { type?: string }).type || 'job_update';
-    const evMsg = (ev as { message?: string; status?: string; slice?: string }).message
-      || (ev as { slice?: string }).slice
-      || (ev as { status?: string }).status
-      || '';
-    if (evMsg || evType === 'job_completed' || evType === 'job_failed') {
+    const progressEvent = (ev as { progressEvent?: { stage?: string; progress?: number; message?: string } }).progressEvent;
+    const evMsg =
+      progressEvent?.message ||
+      (ev as { message?: string; status?: string; slice?: string }).message ||
+      (ev as { slice?: string }).slice ||
+      (ev as { status?: string }).status ||
+      '';
+    const isLifecycle =
+      evType === 'job_created' ||
+      evType === 'job_completed' ||
+      evType === 'job_failed' ||
+      evType === 'job_cancelled';
+    const formattedMsg = progressEvent
+      ? `[job:${ev.jobId}]${progressEvent.stage ? ` [${progressEvent.stage}]` : ''}${typeof progressEvent.progress === 'number' ? ` (${progressEvent.progress}%)` : ''} ${evMsg}`
+      : `[job:${ev.jobId}] ${evMsg || evType}`;
+    if (isLifecycle || (evMsg && formattedMsg !== lastScanFlightMsg)) {
+      lastScanFlightMsg = formattedMsg;
       getFlightRecorder().record({
-        level: evType === 'job_failed' ? 'error' : 'info',
+        level: evType === 'job_failed' ? 'error' : evType === 'job_cancelled' ? 'warn' : 'info',
         source: 'scan',
         event: evType,
-        message: `[job:${ev.jobId}] ${evMsg || evType}`
+        message: formattedMsg
       });
     }
     broadcastWsPayload({ ...ev, activeJobs, queuedJobs, activeCount: activeJobs, pendingCount: queuedJobs, concurrency });

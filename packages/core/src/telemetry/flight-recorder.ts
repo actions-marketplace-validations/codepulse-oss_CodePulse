@@ -10,6 +10,7 @@ export type FlightLogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type FlightLogSource = 'ui' | 'api' | 'scan' | 'ai' | 'ipc' | 'system';
 
 export interface FlightRecorderInput {
+  ts?: string;
   level?: FlightLogLevel;
   source: FlightLogSource;
   event: string;
@@ -17,6 +18,37 @@ export interface FlightRecorderInput {
   detail?: Record<string, unknown>;
   durationMs?: number;
   statusCode?: number;
+}
+
+export interface FlightAnomaly {
+  id: string;
+  ts: string;
+  severity: 'warn' | 'error';
+  category:
+    | 'crash'
+    | 'http_failure'
+    | 'slow_route'
+    | 'duplicate_request'
+    | 'engine_degradation'
+    | 'stalled_scan'
+    | 'ai_rate_limit'
+    | 'memory_pressure';
+  component: string;
+  title: string;
+  diagnosis: string;
+  eventRef?: string;
+  count: number;
+}
+
+export interface FlightHealthSnapshot {
+  status: 'healthy' | 'degraded' | 'error';
+  anomalyCount: number;
+  errorCount: number;
+  warnCount: number;
+  rssMb: number;
+  uptimeSec: number;
+  hydratedFromDisk: number;
+  checkedAt: string;
 }
 
 export interface FlightRecorderEntry {
@@ -85,15 +117,290 @@ function ensureSafeWritableLogDir(candidate: string): string {
 export class FlightRecorder {
   private readonly buffer: FlightRecorderEntry[] = [];
   private readonly listeners = new Set<(entry: FlightRecorderEntry) => void>();
+  private readonly anomalyListeners = new Set<(anomaly: FlightAnomaly) => void>();
+  private readonly anomalies: FlightAnomaly[] = [];
+  private readonly anomalyByKey = new Map<string, { lastTs: number; idx: number }>();
+  private readonly recentApiCalls = new Map<string, number[]>();
+  private readonly activeJobLastActivity = new Map<string, { lastTs: number; inRateLimitWait: boolean }>();
   private seq = 0;
   private logDir: string;
   private maxFileBytes: number;
+  private diskWriteEnabled: boolean;
+  private hydratedFromDisk = 0;
   private writeChain: Promise<void> = Promise.resolve();
 
-  constructor(options: { logDir?: string; maxFileBytes?: number } = {}) {
+  constructor(options: { logDir?: string; maxFileBytes?: number; diskWriteEnabled?: boolean; hydrate?: boolean } = {}) {
     const defaults = resolveCodePulsePaths();
     this.logDir = ensureSafeWritableLogDir(options.logDir || process.env.CODEPULSE_LOG_DIR?.trim() || defaults.logs);
     this.maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+    this.diskWriteEnabled = options.diskWriteEnabled ?? process.env.CODEPULSE_FLIGHT_FORWARD_ONLY !== '1';
+    if (options.hydrate !== false && this.diskWriteEnabled) {
+      this.hydrateRecentFromDisk(400);
+    }
+  }
+
+  setDiskWriteEnabled(enabled: boolean): void {
+    this.diskWriteEnabled = enabled;
+  }
+
+  private hydrateRecentFromDisk(maxLines: number): void {
+    try {
+      const target = this.getCurrentFilePath();
+      if (!fsSync.existsSync(target)) return;
+      const raw = fsSync.readFileSync(target, 'utf8');
+      const lines = raw.split(/\r?\n/).filter((l) => l.trim().startsWith('{'));
+      const slice = lines.slice(-maxLines);
+      for (const line of slice) {
+        try {
+          const parsed = JSON.parse(line) as Partial<FlightRecorderEntry>;
+          if (!parsed.event || !parsed.source) continue;
+          const entry: FlightRecorderEntry = {
+            seq: ++this.seq,
+            ts: typeof parsed.ts === 'string' && !Number.isNaN(Date.parse(parsed.ts)) ? parsed.ts : new Date().toISOString(),
+            level: (parsed.level as FlightLogLevel) || 'info',
+            source: (parsed.source as FlightLogSource) || 'system',
+            event: redactSecrets(String(parsed.event)).slice(0, 96),
+            message: redactSecrets(String(parsed.message || '')).slice(0, 1000),
+            ...(parsed.detail && typeof parsed.detail === 'object' ? { detail: sanitizeRecordValue(parsed.detail) as Record<string, unknown> } : {}),
+            ...(typeof parsed.durationMs === 'number' ? { durationMs: parsed.durationMs } : {}),
+            ...(typeof parsed.statusCode === 'number' ? { statusCode: parsed.statusCode } : {})
+          };
+          this.buffer.push(entry);
+          this.hydratedFromDisk++;
+        } catch {
+          // Skip corrupt/partial trailing line cleanly
+        }
+      }
+    } catch {
+      // Unreadable or absent log file
+    }
+  }
+
+  private resolveSafeTimestamp(candidate?: string): string {
+    const nowMs = Date.now();
+    if (candidate) {
+      const parsedMs = Date.parse(candidate);
+      if (Number.isFinite(parsedMs) && Math.abs(nowMs - parsedMs) <= 10 * 60 * 1000) {
+        return new Date(parsedMs).toISOString();
+      }
+    }
+    return new Date(nowMs).toISOString();
+  }
+
+  private raiseAnomaly(
+    dedupKey: string,
+    anomaly: Omit<FlightAnomaly, 'id' | 'ts' | 'count'>,
+    cooldownMs = 30_000
+  ): void {
+    const now = Date.now();
+    const prev = this.anomalyByKey.get(dedupKey);
+    if (prev && now - prev.lastTs < cooldownMs) {
+      const existing = this.anomalies[prev.idx];
+      if (existing) {
+        existing.count += 1;
+        existing.ts = new Date(now).toISOString();
+      }
+      prev.lastTs = now;
+      return;
+    }
+    const created: FlightAnomaly = {
+      id: `anom-${now.toString(36)}-${this.anomalies.length + 1}`,
+      ts: new Date(now).toISOString(),
+      ...anomaly,
+      count: 1
+    };
+    this.anomalies.push(created);
+    if (this.anomalies.length > 200) {
+      this.anomalies.splice(0, this.anomalies.length - 200);
+    }
+    this.anomalyByKey.set(dedupKey, { lastTs: now, idx: this.anomalies.length - 1 });
+    for (const cb of this.anomalyListeners) {
+      try {
+        cb(created);
+      } catch {
+        // Never disrupt caller
+      }
+    }
+  }
+
+  private analyzeEntryForAnomalies(entry: FlightRecorderEntry): void {
+    const evLower = entry.event.toLowerCase();
+    const msgLower = entry.message.toLowerCase();
+    const now = Date.now();
+
+    // Track active scan job liveness for stalled watchdog
+    const jobMatch = /\[job:([A-Za-z0-9_-]+)\]/.exec(entry.message);
+    if (jobMatch?.[1]) {
+      const jid = jobMatch[1];
+      if (evLower === 'job_completed' || evLower === 'job_failed' || evLower === 'job_cancelled') {
+        this.activeJobLastActivity.delete(jid);
+      } else {
+        this.activeJobLastActivity.set(jid, {
+          lastTs: now,
+          inRateLimitWait: /rate_limit|retry after|waiting \d+s/i.test(entry.event + ' ' + entry.message)
+        });
+      }
+    }
+
+    // 1. UI / Desktop crashes
+    if (
+      /window\.onerror|unhandledrejection|render-process-gone|uncaughtexception|unresponsive|console\.error/.test(evLower)
+    ) {
+      this.raiseAnomaly(`crash:${evLower}:${entry.message.slice(0, 60)}`, {
+        severity: 'error',
+        category: 'crash',
+        component: entry.source,
+        title: `Runtime crash / uncaught error (${entry.event})`,
+        diagnosis: entry.message.slice(0, 260),
+        eventRef: `${entry.source}/${entry.event}`
+      });
+    }
+
+    // 2. HTTP failures (>= 400, excluding user cancel) & slow routes (> 2500ms)
+    if (entry.source === 'api' && typeof entry.statusCode === 'number' && entry.statusCode >= 400) {
+      if (!/cancel|abort/i.test(entry.message)) {
+        this.raiseAnomaly(`http:${entry.event}:${entry.statusCode}`, {
+          severity: entry.statusCode >= 500 ? 'error' : 'warn',
+          category: 'http_failure',
+          component: 'api',
+          title: `API request failed (HTTP ${entry.statusCode}) on ${entry.event}`,
+          diagnosis: entry.message.slice(0, 240),
+          eventRef: `${entry.source}/${entry.event}`
+        });
+      }
+    }
+    if (entry.source === 'api' && typeof entry.durationMs === 'number' && entry.durationMs > 2500) {
+      this.raiseAnomaly(`slow:${entry.event}`, {
+        severity: 'warn',
+        category: 'slow_route',
+        component: 'api',
+        title: `Slow API route (${entry.durationMs}ms) on ${entry.event}`,
+        diagnosis: `Endpoint exceeded 2.5s latency budget: ${entry.message.slice(0, 180)}`,
+        eventRef: `${entry.source}/${entry.event}`
+      });
+    }
+
+    // 3. Duplicate API request storm (>= 3 identical calls inside 2000ms)
+    if (entry.source === 'api' && /^(?:GET|POST|PUT|DELETE|PATCH)\s+\/api\//i.test(entry.event)) {
+      const arr = (this.recentApiCalls.get(entry.event) ?? []).filter((t) => now - t <= 2000);
+      arr.push(now);
+      this.recentApiCalls.set(entry.event, arr);
+      if (arr.length >= 3 && !/\/api\/telemetry\//i.test(entry.event)) {
+        this.raiseAnomaly(`dup:${entry.event}`, {
+          severity: 'warn',
+          category: 'duplicate_request',
+          component: 'ui/api',
+          title: `Duplicate request burst on ${entry.event} (${arr.length}× in 2s)`,
+          diagnosis: 'Frontend triggered the same API route repeatedly inside 2 seconds; deduplicate polling/hydration.',
+          eventRef: entry.event
+        });
+      }
+      if (this.recentApiCalls.size > 120) {
+        this.recentApiCalls.clear();
+      }
+    }
+
+    // 4. Silent engine degradation
+    if (
+      /partial_coverage|batch_error|parse_error|degraded|engine_fallback/.test(evLower) ||
+      /0\/\d+\s+files\s+audited|degraded|circuit\s+breaker\s+is\s+open/i.test(msgLower)
+    ) {
+      this.raiseAnomaly(`deg:${evLower}:${entry.source}`, {
+        severity: 'warn',
+        category: 'engine_degradation',
+        component: entry.source,
+        title: `Engine degradation detected (${entry.event})`,
+        diagnosis: entry.message.slice(0, 260),
+        eventRef: `${entry.source}/${entry.event}`
+      });
+    }
+
+    // 5. AI rate-limit / auth / billing failures
+    if (
+      entry.source === 'ai' &&
+      (entry.statusCode === 401 ||
+        entry.statusCode === 402 ||
+        entry.statusCode === 403 ||
+        entry.statusCode === 429 ||
+        /disabled_for_run|free_limit|rate_limit|quota/i.test(evLower + ' ' + msgLower))
+    ) {
+      this.raiseAnomaly(`ai:${entry.statusCode || evLower}`, {
+        severity: entry.statusCode === 401 || entry.statusCode === 403 ? 'error' : 'warn',
+        category: 'ai_rate_limit',
+        component: 'ai',
+        title: `AI provider limit/auth issue (${entry.statusCode ? `HTTP ${entry.statusCode}` : entry.event})`,
+        diagnosis: entry.message.slice(0, 260),
+        eventRef: `${entry.source}/${entry.event}`
+      });
+    }
+
+    // 6. Memory pressure / event-loop lag
+    const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+    if (rssMb > 1536) {
+      this.raiseAnomaly('mem:high_rss', {
+        severity: 'warn',
+        category: 'memory_pressure',
+        component: 'system',
+        title: `High process memory usage (${rssMb} MB RSS)`,
+        diagnosis: 'Node/Electron process exceeded 1.5 GB RSS threshold; check active scan concurrency or WASM disposal.'
+      }, 60_000);
+    }
+    if (entry.event === 'event_loop_lag' && (entry.durationMs ?? 0) > 500) {
+      this.raiseAnomaly('mem:event_loop_lag', {
+        severity: 'warn',
+        category: 'memory_pressure',
+        component: 'system',
+        title: `Event-loop stall detected (${entry.durationMs}ms lag)`,
+        diagnosis: 'Main thread was blocked > 500ms; heavy synchronous work should stay in worker threads.'
+      });
+    }
+  }
+
+  checkStalledJobs(activeJobIds: string[], nowMs = Date.now(), thresholdMs = 75_000): FlightAnomaly[] {
+    const found: FlightAnomaly[] = [];
+    for (const jid of activeJobIds) {
+      const state = this.activeJobLastActivity.get(jid);
+      if (!state || state.inRateLimitWait) continue;
+      if (nowMs - state.lastTs > thresholdMs) {
+        const elapsedSec = Math.round((nowMs - state.lastTs) / 1000);
+        this.raiseAnomaly(`stalled:${jid}`, {
+          severity: 'warn',
+          category: 'stalled_scan',
+          component: 'scan',
+          title: `Stalled scan watchdog: job ${jid} silent for ${elapsedSec}s`,
+          diagnosis: `Active job "${jid}" emitted zero progress or Flight Recorder events for over ${thresholdMs / 1000}s outside rate-limit cooldown.`
+        }, 60_000);
+        const latest = this.anomalies[this.anomalies.length - 1];
+        if (latest) found.push(latest);
+      }
+    }
+    return found;
+  }
+
+  getAnomalies(): FlightAnomaly[] {
+    return this.anomalies.slice(-100);
+  }
+
+  subscribeAnomalies(listener: (anomaly: FlightAnomaly) => void): () => void {
+    this.anomalyListeners.add(listener);
+    return () => {
+      this.anomalyListeners.delete(listener);
+    };
+  }
+
+  getHealthSnapshot(): FlightHealthSnapshot {
+    const errorCount = this.anomalies.filter((a) => a.severity === 'error').length;
+    const warnCount = this.anomalies.filter((a) => a.severity === 'warn').length;
+    return {
+      status: errorCount > 0 ? 'error' : warnCount > 0 ? 'degraded' : 'healthy',
+      anomalyCount: this.anomalies.length,
+      errorCount,
+      warnCount,
+      rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      uptimeSec: Math.round(process.uptime()),
+      hydratedFromDisk: this.hydratedFromDisk,
+      checkedAt: new Date().toISOString()
+    };
   }
 
   getLogDir(): string {
@@ -108,7 +415,7 @@ export class FlightRecorder {
   record(input: FlightRecorderInput): FlightRecorderEntry {
     const entry: FlightRecorderEntry = {
       seq: ++this.seq,
-      ts: new Date().toISOString(),
+      ts: this.resolveSafeTimestamp(input.ts),
       level: input.level ?? 'info',
       source: input.source,
       event: redactSecrets(input.event || 'event').slice(0, 96),
@@ -125,6 +432,8 @@ export class FlightRecorder {
       this.buffer.splice(0, this.buffer.length - MAX_RING_ENTRIES);
     }
 
+    this.analyzeEntryForAnomalies(entry);
+
     for (const cb of this.listeners) {
       try {
         cb(entry);
@@ -133,7 +442,9 @@ export class FlightRecorder {
       }
     }
 
-    this.enqueueDiskAppend(entry);
+    if (this.diskWriteEnabled) {
+      this.enqueueDiskAppend(entry);
+    }
     return entry;
   }
 
@@ -260,6 +571,8 @@ export class FlightRecorder {
 
   clear(): void {
     this.buffer.length = 0;
+    this.anomalies.length = 0;
+    this.anomalyByKey.clear();
   }
 
   exportText(filter: FlightRecorderFilter = {}): string {
@@ -294,7 +607,9 @@ export class FlightRecorder {
     const files: Record<string, Uint8Array> = {
       'flight-recorder.ndjson': strToU8(redactSecrets(ndjson)),
       'flight-recorder.log': strToU8(redactSecrets(this.exportText())),
-      'environment.json': strToU8(JSON.stringify(envReport, null, 2) + '\n')
+      'environment.json': strToU8(JSON.stringify(envReport, null, 2) + '\n'),
+      'anomalies.json': strToU8(JSON.stringify(this.getAnomalies(), null, 2) + '\n'),
+      'health-snapshot.json': strToU8(JSON.stringify(this.getHealthSnapshot(), null, 2) + '\n')
     };
 
     const crashLogPath = process.env.CODEPULSE_CRASH_LOG_PATH || path.join(os.homedir(), '.codepulse', 'crash.log');
@@ -318,7 +633,12 @@ export function getFlightRecorder(): FlightRecorder {
   return sharedRecorder;
 }
 
-export function resetFlightRecorderForTest(opts?: { logDir?: string; maxFileBytes?: number }): FlightRecorder {
+export function resetFlightRecorderForTest(opts?: {
+  logDir?: string;
+  maxFileBytes?: number;
+  diskWriteEnabled?: boolean;
+  hydrate?: boolean;
+}): FlightRecorder {
   sharedRecorder = new FlightRecorder(opts);
   return sharedRecorder;
 }

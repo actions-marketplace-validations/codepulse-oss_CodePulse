@@ -911,7 +911,34 @@ export function registerSettingsVaultRoutes(
 
     const activeId = db.getSetting<string>('ai.activeProfileId', '');
     if (activeId === id) {
-      db.setSetting('ai.activeProfileId', next[0]?.id ?? '');
+      const fallbackProf = next[0];
+      db.setSetting('ai.activeProfileId', fallbackProf?.id ?? '');
+      if (fallbackProf) {
+        const fbPrefix = profileEnvPrefix(fallbackProf.id);
+        const fbKey = process.env[`${fbPrefix}_KEY`]?.trim() || '';
+        const fbEnvName = AI_PROVIDER_KEY_ENV[fallbackProf.provider] ?? 'CODEPULSE_AI_API_KEY';
+        const fbProviderKey = fbEnvName !== 'CODEPULSE_AI_API_KEY' ? process.env[fbEnvName]?.trim() || '' : '';
+        const effectiveFbKey = fbKey || fbProviderKey;
+        db.setSetting('ai.provider', fallbackProf.provider);
+        db.setSetting('ai.model', fallbackProf.model);
+        db.setSetting('ai.baseUrl', fallbackProf.baseUrl ?? '');
+        await persistSecretsRecord({
+          CODEPULSE_AI_PROVIDER: fallbackProf.provider,
+          CODEPULSE_AI_MODEL: fallbackProf.model,
+          CODEPULSE_AI_BASE_URL: fallbackProf.baseUrl ?? '',
+          CODEPULSE_AI_API_KEY: effectiveFbKey
+        }).catch(() => undefined);
+      } else {
+        db.setSetting('ai.provider', 'pollinations-free');
+        db.setSetting('ai.model', 'openai-fast');
+        db.setSetting('ai.baseUrl', '');
+        await persistSecretsRecord({
+          CODEPULSE_AI_PROVIDER: 'pollinations-free',
+          CODEPULSE_AI_MODEL: 'openai-fast',
+          CODEPULSE_AI_BASE_URL: '',
+          CODEPULSE_AI_API_KEY: ''
+        }).catch(() => undefined);
+      }
     }
     return {
       ok: true,

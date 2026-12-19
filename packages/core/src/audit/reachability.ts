@@ -246,3 +246,41 @@ export function annotateFindingsReachability(
     };
   });
 }
+
+/**
+ * Layer 1 Call-Graph Reachability Weighting for Dependency CVEs (`osv-scanner` / `CP-CVE-*`):
+ * Downgrades CVEs in unused/unimported packages while escalating CISA KEV / reachable imports.
+ */
+export function annotateDependencyCveReachability(
+  findings: ReviewFinding[],
+  importedPackages: Set<string>
+): ReviewFinding[] {
+  const normalized = new Set(Array.from(importedPackages).map((p) => p.toLowerCase()));
+  return findings.map((f) => {
+    const isDepCve = Boolean(f.cveId || /^CP-OSV-|^CP-CVE-/i.test(f.rule_id || ''));
+    if (!isDepCve) return f;
+    const pkgMatch = /"([^"@]+)(?:@[^"]+)?"|`([^`@]+)(?:@[^`]+)?`/.exec(`${f.title} ${f.body}`);
+    const pkgName = (pkgMatch?.[1] || pkgMatch?.[2] || '').toLowerCase();
+    if (!pkgName) return f;
+
+    const isImported = normalized.has(pkgName) || Array.from(normalized).some((imp) => imp.startsWith(`${pkgName}/`));
+    if (!isImported && !f.cisaKev) {
+      return {
+        ...f,
+        severity: f.severity === 'critical' ? 'medium' : 'low',
+        reachability: 'isolated_unreachable',
+        confidence: Math.min(f.confidence, 0.72),
+        body: `${f.body}\n\n_Reachability note: \`${pkgName}\` was not directly imported inside scanned source modules (unreachable dependency)._`
+      };
+    }
+    if (isImported && (f.cisaKev || (f.epssScore ?? 0) >= 0.5)) {
+      return {
+        ...f,
+        severity: 'critical',
+        reachability: 'external_reachable',
+        confidence: Math.max(f.confidence, 0.94)
+      };
+    }
+    return f;
+  });
+}

@@ -477,13 +477,18 @@ export async function detectDependencyLicenseConflicts(repoPath: string): Promis
     }
   }
 
+  const hasExplicitCopyleftProjectLicense = /\b(?:AGPL|GPL)\b/i.test(projectLicense);
   const isPermissiveOrProprietary =
-    isPrivateProject ||
-    /^(?:MIT|Apache-2\.0|ISC|BSD-2-Clause|BSD-3-Clause|Unlicense|0BSD|UNLICENSED|PROPRIETARY)$/i.test(projectLicense);
+    !hasExplicitCopyleftProjectLicense &&
+    (isPrivateProject ||
+      /^(?:MIT|Apache-2\.0|ISC|BSD-2-Clause|BSD-3-Clause|Unlicense|0BSD|UNLICENSED|PROPRIETARY)$/i.test(projectLicense));
   if (!isPermissiveOrProprietary) return conflicts;
 
-  const isStrongCopyleft = (lic: string) =>
-    /\b(?:AGPL|GPL|SSPL|EUPL|BSL|Commons-Clause)/i.test(lic) && !/\bLGPL/i.test(lic);
+  const isStrongCopyleft = (lic: string) => {
+    // Handle SPDX OR dual licensing: only conflict if ALL branches are strong copyleft
+    const branches = lic.split(/\s+OR\s+/i).map((b) => b.trim());
+    return branches.every((b) => /\b(?:AGPL|GPL|SSPL|EUPL|BSL|Commons-Clause)/i.test(b) && !/\bLGPL/i.test(b));
+  };
 
   try {
     const lockRaw = await fs.readFile(path.join(repoPath, 'package-lock.json'), 'utf8');

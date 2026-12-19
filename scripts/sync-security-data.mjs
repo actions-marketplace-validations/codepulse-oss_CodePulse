@@ -123,41 +123,249 @@ const NUCLEI_PASSIVE_RULES = [
   { id: 'CP-NUC-HTML-DEBUG-COMMENT', type: 'html', pattern: '<!--[^>]*(?:TODO:|FIXME:|password\\s*=|secret\\s*=)[^>]*-->', severity: 'low', title: 'Sensitive developer HTML comment left in served markup', rec: 'Strip debug comments before serving production HTML.', cwe: 'CWE-615' },
   { id: 'CP-NUC-HTML-IFRAME-UNSANDBOXED', type: 'html', pattern: '<iframe[^>]+src=["\']https?://(?![^>]*\\bsandbox\\b)', severity: 'low', title: 'External <iframe> embedded without `sandbox` attribute', rec: 'Apply least-privilege `sandbox="..."` permissions to third-party iframes.', cwe: 'CWE-1021' },
   { id: 'CP-NUC-HTML-DOCWRITE', type: 'html', pattern: 'document\\.write\\s*\\(', severity: 'medium', title: 'Client markup invokes `document.write(...)` DOM sink', rec: 'Replace `document.write` with safe DOM APIs (`createElement`/`textContent`).', cwe: 'CWE-79' },
-  { id: 'CP-NUC-HTML-EVAL-INLINE', type: 'html', pattern: '<script[^>]*>[\\s\\S]{0,600}\\b(?:eval|new Function)\\s*\\(', severity: 'medium', title: 'Inline page script uses dynamic `eval()` / `Function()`', rec: 'Eliminate dynamic JS evaluation in inline scripts.', cwe: 'CWE-95' }
+  { id: 'CP-NUC-HTML-EVAL-INLINE', type: 'html', pattern: '<script[^>]*>[\\s\\S]{0,600}\\b(?:eval|new Function)\\s*\\(', severity: 'medium', title: 'Inline page script uses dynamic `eval()` / `Function()`', rec: 'Eliminate dynamic JS evaluation in inline scripts.', cwe: 'CWE-95' },
+  ...[
+    ['CP-NUC-DOCKER-ENV', '/.dockerenv', 'HEAD', 'low', 'Exposed .dockerenv container marker'],
+    ['CP-NUC-GIT-IGNORE', '/.gitignore', 'HEAD', 'low', 'Exposed .gitignore file'],
+    ['CP-NUC-GIT-ATTRIBUTES', '/.gitattributes', 'HEAD', 'low', 'Exposed .gitattributes file'],
+    ['CP-NUC-ENV-DEV', '/.env.development', 'GET', 'high', 'Publicly readable .env.development file', '^[A-Z_][A-Z0-9_]{1,40}\\s*='],
+    ['CP-NUC-ENV-STAGING', '/.env.staging', 'GET', 'high', 'Publicly readable .env.staging file', '^[A-Z_][A-Z0-9_]{1,40}\\s*='],
+    ['CP-NUC-ENV-BAK', '/.env.bak', 'GET', 'critical', 'Publicly readable .env.bak backup file', '^[A-Z_][A-Z0-9_]{1,40}\\s*='],
+    ['CP-NUC-ENV-EXAMPLE', '/.env.example', 'GET', 'low', 'Public .env.example template served over HTTP', '^[A-Z_][A-Z0-9_]{1,40}\\s*='],
+    ['CP-NUC-DOCKERFILE', '/Dockerfile', 'GET', 'low', 'Dockerfile served from web root', '^FROM\\s+'],
+    ['CP-NUC-COMPOSE', '/docker-compose.yml', 'GET', 'medium', 'docker-compose.yml served publicly', '^services:'],
+    ['CP-NUC-AWS-CREDS', '/.aws/credentials', 'GET', 'critical', 'Exposed AWS credentials file', 'aws_access_key_id\\s*='],
+    ['CP-NUC-SSH-KEY', '/.ssh/id_rsa', 'GET', 'critical', 'Exposed SSH private key', 'BEGIN (?:RSA|OPENSSH|EC|DSA|PRIVATE) KEY'],
+    ['CP-NUC-NETRC', '/.netrc', 'GET', 'critical', 'Exposed .netrc credentials file', '\\bmachine\\s+\\S+[\\s\\S]{0,160}\\bpassword\\s+\\S+'],
+    ['CP-NUC-PYPIRC', '/.pypirc', 'GET', 'critical', 'Exposed .pypirc token file', '\\[(?:distutils|pypi|testpypi)\\][\\s\\S]{0,240}\\bpassword\\s*[:=]'],
+    ['CP-NUC-TERRAFORM-STATE', '/terraform.tfstate', 'GET', 'critical', 'Exposed Terraform state file', 'terraform_version'],
+    ['CP-NUC-KUBECONFIG', '/.kube/config', 'GET', 'critical', 'Exposed Kubernetes kubeconfig', 'clusters:'],
+    ['CP-NUC-SQL-DUMP', '/dump.sql', 'HEAD', 'critical', 'Exposed SQL database dump (/dump.sql)'],
+    ['CP-NUC-BACKUP-ZIP', '/backup.zip', 'HEAD', 'high', 'Exposed backup archive (/backup.zip)'],
+    ['CP-NUC-WP-CONFIG-BAK', '/wp-config.php.bak', 'HEAD', 'critical', 'Exposed WordPress wp-config backup'],
+    ['CP-NUC-WP-README', '/readme.html', 'GET', 'low', 'WordPress readme.html version disclosure', 'WordPress'],
+    ['CP-NUC-XMLRPC', '/xmlrpc.php', 'HEAD', 'low', 'WordPress XML-RPC endpoint reachable'],
+    ['CP-NUC-ACTUATOR-HEALTH', '/actuator/health', 'GET', 'low', 'Spring Boot /actuator/health exposed', 'status'],
+    ['CP-NUC-ACTUATOR-INFO', '/actuator/info', 'GET', 'low', 'Spring Boot /actuator/info exposed', '\\{'],
+    ['CP-NUC-ACTUATOR-BEANS', '/actuator/beans', 'GET', 'medium', 'Spring Boot /actuator/beans exposed', 'beans'],
+    ['CP-NUC-ACTUATOR-METRICS', '/actuator/metrics', 'GET', 'medium', 'Spring Boot /actuator/metrics exposed', 'names'],
+    ['CP-NUC-ACTUATOR-THREADDUMP', '/actuator/threaddump', 'HEAD', 'high', 'Spring Boot /actuator/threaddump exposed'],
+    ['CP-NUC-SWAGGER-UI', '/swagger-ui.html', 'HEAD', 'low', 'Public Swagger UI endpoint reachable'],
+    ['CP-NUC-API-DOCS', '/api-docs', 'GET', 'low', 'Public /api-docs OpenAPI endpoint', 'openapi|swagger'],
+    ['CP-NUC-V1-OPENAPI', '/api/v1/openapi.json', 'GET', 'low', 'Public FastAPI/v1 OpenAPI schema', 'openapi'],
+    ['CP-NUC-REDOC', '/redoc', 'HEAD', 'low', 'Public ReDoc documentation endpoint'],
+    ['CP-NUC-GRAPHIQL', '/graphiql', 'HEAD', 'medium', 'Interactive GraphiQL IDE exposed'],
+    ['CP-NUC-PLAYGROUND', '/playground', 'HEAD', 'low', 'Interactive API/GraphQL Playground exposed'],
+    ['CP-NUC-HEALTHZ', '/healthz', 'GET', 'low', 'Health endpoint /healthz reachable', 'ok|healthy|status'],
+    ['CP-NUC-READY', '/ready', 'GET', 'low', 'Readiness endpoint /ready reachable', 'ok|ready|status'],
+    ['CP-NUC-ROBOTS', '/robots.txt', 'GET', 'low', 'robots.txt discloses sensitive paths', 'Disallow:\\s*/(?:admin|internal|private|secret)'],
+    ['CP-NUC-SECURITY-TXT', '/.well-known/security.txt', 'GET', 'low', 'security.txt contact policy reachable', 'Contact:'],
+    ['CP-NUC-CROSSDOMAIN', '/crossdomain.xml', 'GET', 'medium', 'Flash crossdomain.xml permissive policy', 'allow-access-from domain="\\*"'],
+    ['CP-NUC-CLIENTACCESS', '/clientaccesspolicy.xml', 'GET', 'medium', 'Silverlight clientaccesspolicy.xml exposed', 'access-policy'],
+    ['CP-NUC-HG-REQUIRES', '/.hg/requires', 'HEAD', 'high', 'Exposed Mercurial metadata (/.hg/requires)'],
+    ['CP-NUC-CVS-ROOT', '/CVS/Root', 'HEAD', 'medium', 'Exposed CVS metadata (/CVS/Root)'],
+    ['CP-NUC-YARN-LOCK', '/yarn.lock', 'HEAD', 'low', 'yarn.lock exposed from static root'],
+    ['CP-NUC-PNPM-LOCK', '/pnpm-lock.yaml', 'HEAD', 'low', 'pnpm-lock.yaml exposed from static root'],
+    ['CP-NUC-PACKAGE-LOCK', '/package-lock.json', 'HEAD', 'low', 'package-lock.json exposed from static root'],
+    ['CP-NUC-GEMFILE-LOCK', '/Gemfile.lock', 'HEAD', 'low', 'Gemfile.lock exposed from static root'],
+    ['CP-NUC-CARGO-TOML', '/Cargo.toml', 'HEAD', 'low', 'Cargo.toml exposed from static root'],
+    ['CP-NUC-GO-MOD', '/go.mod', 'HEAD', 'low', 'go.mod exposed from static root'],
+    ['CP-NUC-REQUIREMENTS', '/requirements.txt', 'HEAD', 'low', 'requirements.txt exposed from static root'],
+    ['CP-NUC-ERROR-LOG', '/error.log', 'HEAD', 'high', 'Exposed server error.log file'],
+    ['CP-NUC-DEBUG-LOG', '/debug.log', 'HEAD', 'high', 'Exposed debug.log file'],
+    ['CP-NUC-NPM-DEBUG', '/npm-debug.log', 'HEAD', 'medium', 'Exposed npm-debug.log file'],
+    ['CP-NUC-TRACE-AXD', '/trace.axd', 'HEAD', 'high', 'ASP.NET trace.axd diagnostics exposed'],
+    ['CP-NUC-ELMAH-AXD', '/elmah.axd', 'HEAD', 'high', 'ASP.NET ELMAH error log exposed'],
+    ['CP-NUC-STATUS-PAGE', '/status', 'GET', 'low', 'Service /status page discloses internals', 'uptime|version|memory'],
+    ['CP-NUC-INFO-JSON', '/info.json', 'GET', 'low', 'Public info.json metadata endpoint', 'version|commit|sha'],
+    ['CP-NUC-VERSION-JSON', '/version.json', 'GET', 'low', 'Public version.json build metadata', 'version|sha'],
+    ['CP-NUC-BUILD-MANIFEST', '/_next/static/buildManifest.js', 'HEAD', 'low', 'Public Next.js build manifest'],
+    ['CP-NUC-NGINX-STATUS', '/nginx_status', 'GET', 'medium', 'Nginx stub_status exposed', 'Active connections'],
+    ['CP-NUC-SERVER-INFO', '/server-info', 'GET', 'medium', 'Apache mod_info exposed', 'Apache Server Information'],
+    ['CP-NUC-CONSOLE', '/console', 'HEAD', 'high', 'Exposed interactive debug /console endpoint'],
+    ['CP-NUC-ADMINER', '/adminer.php', 'HEAD', 'high', 'Exposed Adminer database admin interface'],
+    ['CP-NUC-PHPMYADMIN', '/phpmyadmin/', 'HEAD', 'high', 'Exposed phpMyAdmin interface']
+  ].map(([id, p, method, severity, title, bodyMatch]) => ({
+    id,
+    type: 'probe',
+    method,
+    path: p,
+    severity,
+    title,
+    ...(bodyMatch ? { bodyMatch } : {}),
+    ...(!/readme\.html|server-info/i.test(p) ? { expectNonHtml: true } : {}),
+    rec: 'Restrict public HTTP access to internal artifacts and diagnostics.',
+    cwe: severity === 'critical' || severity === 'high' ? 'CWE-538' : 'CWE-200'
+  })),
+  ...[
+    ['CP-NUC-HDR-CORP-MISSING', 'cross-origin-resource-policy', '^$', 'low', 'Missing Cross-Origin-Resource-Policy header'],
+    ['CP-NUC-HDR-COOP-MISSING', 'cross-origin-opener-policy', '^$', 'low', 'Missing Cross-Origin-Opener-Policy header'],
+    ['CP-NUC-HDR-REFERRER-UNSAFE', 'referrer-policy', 'unsafe-url', 'medium', 'Referrer-Policy set to unsafe-url'],
+    ['CP-NUC-HDR-XFRAME-ALLOWALL', 'x-frame-options', 'allowall', 'medium', 'X-Frame-Options uses deprecated ALLOWALL'],
+    ['CP-NUC-HDR-XCONTENT-MISSING', 'x-content-type-options', '^$', 'low', 'Missing X-Content-Type-Options: nosniff'],
+    ['CP-NUC-HDR-CACHE-SENSITIVE', 'cache-control', 'public', 'low', 'Public cache-control header present on dynamic response'],
+    ['CP-NUC-HDR-VIA-LEAK', 'via', '.+', 'low', 'Proxy infrastructure disclosed in Via header'],
+    ['CP-NUC-HDR-X-GENERATOR', 'x-generator', '.+', 'low', 'CMS/generator disclosed in X-Generator header'],
+    ['CP-NUC-HDR-X-RUNTIME', 'x-runtime', '.+', 'low', 'Server timing disclosed via X-Runtime header'],
+    ['CP-NUC-HDR-ALLOW-METHODS', 'access-control-allow-methods', '\\*', 'medium', 'CORS allows wildcard HTTP methods']
+  ].map(([id, header, pattern, severity, title]) => ({
+    id,
+    type: 'header',
+    header,
+    pattern,
+    severity,
+    title,
+    rec: 'Harden HTTP security response headers.',
+    cwe: 'CWE-693'
+  }))
 ];
 
+const EXTRA_IAC_RULES = [
+  { id: 'CP-IAC-DOCKER-012', target: 'dockerfile', severity: 'high', cwe: 'CWE-250', pattern: '^\\s*USER\\s+(?:root|0)\\s*$', title: 'Dockerfile explicitly switches back to root user', body: 'Running container processes as UID 0 expands blast radius after RCE.', rec: 'Drop privileges to a dedicated non-root USER.' },
+  { id: 'CP-IAC-DOCKER-013', target: 'dockerfile', severity: 'medium', cwe: 'CWE-494', pattern: 'curl\\s+[^|]+\\|\\s*(?:ba)?sh', title: 'Dockerfile pipes remote curl script directly into shell', body: 'Unverified remote shell piping risks supply-chain tampering.', rec: 'Download, verify SHA-256 checksum, then execute.' },
+  { id: 'CP-IAC-DOCKER-014', target: 'dockerfile', severity: 'low', cwe: 'CWE-1104', pattern: '^\\s*FROM\\s+[^\\s:@]+\\s*$', title: 'Dockerfile FROM omits explicit tag or SHA-256 digest', body: 'Untagged FROM defaults to mutable :latest.', rec: 'Pin explicit version tag and @sha256 digest.' },
+  { id: 'CP-IAC-DOCKER-015', target: 'dockerfile', severity: 'medium', cwe: 'CWE-532', pattern: 'COPY\\s+\\.\\s+', title: 'Dockerfile uses broad COPY . . without .dockerignore guarantee', body: 'Copying the entire workspace risks baking .env or .git into image layers.', rec: 'Copy only required build artifacts and enforce .dockerignore.' },
+  { id: 'CP-IAC-K8S-014', target: 'k8s', severity: 'high', cwe: 'CWE-250', pattern: 'privileged\\s*:\\s*true', title: 'Kubernetes container runs in privileged mode', body: 'Privileged containers share full Linux kernel access with the host node.', rec: 'Set securityContext.privileged: false.' },
+  { id: 'CP-IAC-K8S-015', target: 'k8s', severity: 'high', cwe: 'CWE-250', pattern: 'runAsUser\\s*:\\s*0\\b', title: 'Kubernetes Pod explicitly runs as UID 0 (root)', body: 'Running pods as UID 0 bypasses least-privilege container isolation.', rec: 'Set runAsNonRoot: true and a non-zero runAsUser.' },
+  { id: 'CP-IAC-K8S-016', target: 'k8s', severity: 'medium', cwe: 'CWE-284', pattern: 'hostPath\\s*:', title: 'Kubernetes Pod mounts hostPath filesystem volume', body: 'hostPath mounts expose node files/sockets to compromised pods.', rec: 'Use PersistentVolumeClaim or emptyDir instead of hostPath.' },
+  { id: 'CP-IAC-K8S-017', target: 'k8s', severity: 'medium', cwe: 'CWE-284', pattern: 'docker\\.sock', title: 'Kubernetes manifest mounts host Docker socket', body: 'Mounting docker.sock grants cluster-node root takeover.', rec: 'Never mount docker.sock; use rootless BuildKit/Kaniko.' },
+  { id: 'CP-IAC-K8S-018', target: 'k8s', severity: 'medium', cwe: 'CWE-693', pattern: 'seccompProfile[\\s\\S]{0,60}Unconfined', title: 'Kubernetes seccompProfile set to Unconfined', body: 'Unconfined seccomp disables syscall filtering.', rec: 'Use seccompProfile.type: RuntimeDefault.' },
+  { id: 'CP-IAC-K8S-019', target: 'k8s', severity: 'high', cwe: 'CWE-269', pattern: 'cluster-admin', title: 'Kubernetes RBAC binds cluster-admin role', body: 'cluster-admin grants full unrestricted control over every namespace.', rec: 'Create scoped Role/ClusterRole bindings with minimal verbs.' },
+  { id: 'CP-IAC-K8S-020', target: 'k8s', severity: 'low', cwe: 'CWE-284', pattern: 'type\\s*:\\s*LoadBalancer', title: 'Kubernetes Service exposes public LoadBalancer', body: 'Ensure public LoadBalancer services are intentional and WAF/TLS protected.', rec: 'Prefer ClusterIP behind an authenticated Ingress/Gateway.' },
+  { id: 'CP-IAC-K8S-021', target: 'k8s', severity: 'medium', cwe: 'CWE-798', pattern: 'stringData\\s*:', title: 'Kubernetes Secret uses plaintext stringData in manifest', body: 'Committing literal Secret stringData to Git leaks credentials.', rec: 'Use ExternalSecrets / SealedSecrets / Vault CSI.' },
+  { id: 'CP-IAC-TF-007', target: 'terraform', severity: 'high', cwe: 'CWE-284', pattern: '0\\.0\\.0\\.0/0', title: 'Terraform security group opens ingress to 0.0.0.0/0', body: 'World-open CIDR blocks expose internal ports to internet scanners.', rec: 'Restrict ingress cidr_blocks to corporate VPN/ALB subnets.' },
+  { id: 'CP-IAC-TF-008', target: 'terraform', severity: 'high', cwe: 'CWE-311', pattern: 'encrypted\\s*=\\s*false', title: 'Terraform storage resource disables encryption at rest', body: 'Unencrypted disks/buckets/DBs violate compliance controls.', rec: 'Set encrypted = true with KMS CMK where required.' },
+  { id: 'CP-IAC-TF-009', target: 'terraform', severity: 'medium', cwe: 'CWE-311', pattern: 'storage_encrypted\\s*=\\s*false', title: 'Terraform RDS disables storage_encrypted', body: 'Database volumes should always be encrypted at rest.', rec: 'Set storage_encrypted = true.' },
+  { id: 'CP-IAC-TF-010', target: 'terraform', severity: 'high', cwe: 'CWE-284', pattern: 'acl\\s*=\\s*"public-read(?:-write)?"', title: 'Terraform S3 bucket configured with public ACL', body: 'Public S3 ACLs expose stored data to anonymous internet access.', rec: 'Enforce private ACL and aws_s3_bucket_public_access_block.' },
+  { id: 'CP-IAC-TF-011', target: 'terraform', severity: 'medium', cwe: 'CWE-778', pattern: 'enable_deletion_protection\\s*=\\s*false', title: 'Terraform disables deletion protection on critical resource', body: 'Disabling deletion protection increases accidental outage risk.', rec: 'Enable deletion protection in production workspaces.' },
+  { id: 'CP-IAC-TF-012', target: 'terraform', severity: 'high', cwe: 'CWE-295', pattern: 'min_tls_version\\s*=\\s*"TLS1_[01]"', title: 'Terraform allows deprecated TLS 1.0/1.1 protocol', body: 'TLS 1.0 and 1.1 are deprecated with known cryptographic weaknesses.', rec: 'Require min_tls_version = "TLS1_2" or higher.' },
+  { id: 'CP-IAC-TF-013', target: 'terraform', severity: 'medium', cwe: 'CWE-778', pattern: 'http_tokens\\s*=\\s*"optional"', title: 'Terraform EC2 instance allows IMDSv1 (optional tokens)', body: 'IMDSv1 enables SSRF-to-IAM-credential theft.', rec: 'Enforce IMDSv2 by setting http_tokens = "required".' },
+  { id: 'CP-IAC-TF-014', target: 'terraform', severity: 'medium', cwe: 'CWE-284', pattern: 'uniform_bucket_level_access\\s*=\\s*false', title: 'Terraform GCS disables uniform bucket-level access', body: 'Mixed object ACLs risk unintended public exposure.', rec: 'Enable uniform_bucket_level_access = true.' },
+  { id: 'CP-IAC-TF-015', target: 'terraform', severity: 'high', cwe: 'CWE-284', pattern: 'allUsers|allAuthenticatedUsers', title: 'Terraform GCP IAM grants public allUsers/allAuthenticatedUsers access', body: 'Anonymous or any-Google-account bindings expose cloud resources.', rec: 'Scope IAM members to explicit service accounts or groups.' },
+  { id: 'CP-IAC-TF-016', target: 'terraform', severity: 'medium', cwe: 'CWE-311', pattern: 'https_only\\s*=\\s*false', title: 'Terraform Azure App Service disables HTTPS-only enforcement', body: 'Cleartext HTTP allows session hijacking.', rec: 'Set https_only = true.' },
+  { id: 'CP-IAC-GHA-001', target: 'gha', severity: 'critical', cwe: 'CWE-78', pattern: 'run:[\\s\\S]{0,160}\\$\\{\\{\\s*github\\.event\\.(?:issue|pull_request|comment)\\.(?:title|body)', title: 'GitHub Actions script injection via untrusted event context', body: 'Interpolating PR/issue text directly inside run: enables shell injection.', rec: 'Pass event values via env: variables and quote them safely.' },
+  { id: 'CP-IAC-GHA-002', target: 'gha', severity: 'high', cwe: 'CWE-269', pattern: 'pull_request_target', title: 'GitHub Actions uses privileged pull_request_target trigger', body: 'Checking out untrusted fork code under pull_request_target exposes secrets.', rec: 'Use pull_request for fork builds; never checkout untrusted HEAD with write tokens.' },
+  { id: 'CP-IAC-GHA-003', target: 'gha', severity: 'medium', cwe: 'CWE-269', pattern: 'permissions\\s*:\\s*write-all', title: 'GitHub Actions workflow requests write-all permissions', body: 'Overbroad GITHUB_TOKEN scopes expand supply-chain blast radius.', rec: 'Declare least-privilege per-scope permissions (contents: read).' },
+  { id: 'CP-IAC-GHA-004', target: 'gha', severity: 'high', cwe: 'CWE-1104', pattern: 'uses:\\s*[^@\\s]+@(?:main|master|HEAD)\\b', title: 'GitHub Actions pins action to mutable branch ref', body: 'Floating branch refs allow upstream takeover into CI.', rec: 'Pin actions to an immutable 40-char commit SHA.' },
+  { id: 'CP-IAC-GHA-005', target: 'gha', severity: 'high', cwe: 'CWE-494', pattern: 'uses:\\s*[^@\\s]+@v\\d+(?:\\.\\d+){0,2}\\s*$', title: 'GitHub Actions pins action to mutable tag instead of commit SHA', body: 'Mutable version tags can be force-pushed by compromised maintainers.', rec: 'Pin actions to immutable 40-char commit SHAs with version comments.' },
+  { id: 'CP-IAC-GHA-006', target: 'gha', severity: 'medium', cwe: 'CWE-532', pattern: 'echo\\s+\\$?\\{\\{?\\s*secrets\\.', title: 'GitHub Actions echoes secret reference in shell command', body: 'Printing secrets risks leaking credentials via transformed output or logs.', rec: 'Never echo secret values in workflow logs.' },
+  { id: 'CP-IAC-CFN-001', target: 'cloudformation', severity: 'high', cwe: 'CWE-284', pattern: 'PublicReadWrite|PublicRead', title: 'CloudFormation S3 bucket grants public access ACL', body: 'Public S3 ACLs expose objects to anonymous readers/writers.', rec: 'Set AccessControl to Private and enable PublicAccessBlockConfiguration.' },
+  { id: 'CP-IAC-CFN-002', target: 'cloudformation', severity: 'high', cwe: 'CWE-311', pattern: 'StorageEncrypted\\s*:\\s*false', title: 'CloudFormation RDS disables storage encryption', body: 'Unencrypted RDS volumes risk data exposure at rest.', rec: 'Set StorageEncrypted: true.' },
+  { id: 'CP-IAC-CFN-003', target: 'cloudformation', severity: 'high', cwe: 'CWE-284', pattern: 'CidrIp\\s*:\\s*0\\.0\\.0\\.0/0', title: 'CloudFormation SecurityGroup allows 0.0.0.0/0 ingress', body: 'Overly permissive ingress rules expose internal services.', rec: 'Restrict CidrIp to trusted CIDR blocks.' },
+  { id: 'CP-IAC-CFN-004', target: 'cloudformation', severity: 'medium', cwe: 'CWE-295', pattern: 'ViewerProtocolPolicy\\s*:\\s*allow-all', title: 'CloudFormation CloudFront allows plaintext HTTP traffic', body: 'allow-all serves unencrypted HTTP without TLS redirect.', rec: 'Set ViewerProtocolPolicy: redirect-to-https.' },
+  { id: 'CP-IAC-TF-017', target: 'terraform', severity: 'medium', cwe: 'CWE-778', pattern: 'logging\\s*\\{[\\s\\S]{0,40}enabled\\s*=\\s*false', title: 'Terraform disables resource access logging', body: 'Disabling audit logs hampers forensic investigation and incident response.', rec: 'Enable access/audit logging with appropriate retention.' },
+  { id: 'CP-IAC-TF-018', target: 'terraform', severity: 'high', cwe: 'CWE-311', pattern: 'kms_key_id\\s*=\\s*""', title: 'Terraform uses empty KMS key ID for sensitive storage', body: 'Missing customer-managed KMS key weakens key rotation and separation of duties.', rec: 'Specify a dedicated KMS key ARN for sensitive data stores.' },
+  { id: 'CP-IAC-TF-019', target: 'terraform', severity: 'medium', cwe: 'CWE-284', pattern: 'ipv6_cidr_blocks\\s*=\\s*\\["::/0"\\]', title: 'Terraform security group opens IPv6 ingress to ::/0', body: 'World-open IPv6 ingress exposes internal ports similarly to 0.0.0.0/0.', rec: 'Scope IPv6 ingress CIDRs to trusted ranges.' },
+  { id: 'CP-IAC-COMP-006', target: 'compose', severity: 'high', cwe: 'CWE-250', pattern: 'privileged\\s*:\\s*true', title: 'Docker Compose service runs privileged: true', body: 'Privileged containers bypass cgroup/namespace isolation.', rec: 'Remove privileged: true and drop unneeded capabilities.' },
+  { id: 'CP-IAC-DOCKER-016', target: 'dockerfile', severity: 'medium', cwe: 'CWE-732', pattern: 'chmod\\s+777\\b', title: 'Dockerfile applies world-writable chmod 777 permissions', body: 'World-writable binaries or directories allow privilege tampering.', rec: 'Apply least-privilege chmod permissions (e.g. 755 or 644).' },
+  { id: 'CP-IAC-DOCKER-017', target: 'dockerfile', severity: 'high', cwe: 'CWE-250', pattern: 'ENTRYPOINT\\s+\\[\\s*"/bin/(?:ba)?sh"', title: 'Dockerfile uses interactive shell as container ENTRYPOINT', body: 'Shell entrypoints complicate signal handling and widen injection surfaces.', rec: 'Invoke the application binary directly in exec form.' },
+  { id: 'CP-IAC-K8S-022', target: 'k8s', severity: 'medium', cwe: 'CWE-284', pattern: 'serviceAccountName\\s*:\\s*default\\b', title: 'Kubernetes workload uses default ServiceAccount', body: 'Shared default ServiceAccounts violate per-workload least privilege.', rec: 'Bind a dedicated ServiceAccount per workload.' },
+  { id: 'CP-IAC-K8S-023', target: 'k8s', severity: 'medium', cwe: 'CWE-693', pattern: 'allowHTTP\\s*:\\s*true', title: 'Kubernetes Ingress allows plaintext HTTP traffic', body: 'Plaintext ingress exposes credentials and session tokens in transit.', rec: 'Enforce TLS redirect at Ingress controller.' },
+  { id: 'CP-IAC-K8S-024', target: 'k8s', severity: 'high', cwe: 'CWE-250', pattern: 'shareProcessNamespace\\s*:\\s*true', title: 'Kubernetes Pod enables shareProcessNamespace', body: 'Shared PID namespace across containers weakens sidecar isolation.', rec: 'Disable shareProcessNamespace unless strictly needed for debugging.' },
+  { id: 'CP-IAC-TF-020', target: 'terraform', severity: 'high', cwe: 'CWE-284', pattern: 'skip_final_snapshot\\s*=\\s*true', title: 'Terraform RDS skips final backup snapshot on destroy', body: 'Accidental deletion causes permanent unrecoverable data loss.', rec: 'Set skip_final_snapshot = false in production.' },
+  { id: 'CP-IAC-TF-021', target: 'terraform', severity: 'medium', cwe: 'CWE-311', pattern: 'enable_http2\\s*=\\s*false', title: 'Terraform ALB disables HTTP/2 hardening', body: 'Legacy HTTP/1.1 only mode reduces transport efficiency and resilience.', rec: 'Keep enable_http2 = true unless legacy client compatibility requires otherwise.' },
+  { id: 'CP-IAC-TF-022', target: 'terraform', severity: 'high', cwe: 'CWE-284', pattern: 'allow_blob_public_access\\s*=\\s*true', title: 'Terraform Azure Storage allows public blob access', body: 'Anonymous blob access risks leaking sensitive stored objects.', rec: 'Set allow_blob_public_access = false.' },
+  { id: 'CP-IAC-TF-023', target: 'terraform', severity: 'medium', cwe: 'CWE-778', pattern: 'versioning\\s*\\{[\\s\\S]{0,40}enabled\\s*=\\s*false', title: 'Terraform S3 bucket disables object versioning', body: 'Without versioning, accidental or malicious overwrites are irreversible.', rec: 'Enable S3 versioning for critical buckets.' },
+  { id: 'CP-IAC-TF-024', target: 'terraform', severity: 'high', cwe: 'CWE-311', pattern: 'node_to_node_encryption\\s*=\\s*false', title: 'Terraform disables node-to-node encryption', body: 'Plaintext inter-node traffic exposes cluster data inside VPCs.', rec: 'Enable node_to_node_encryption = true.' },
+  { id: 'CP-IAC-K8S-025', target: 'k8s', severity: 'medium', cwe: 'CWE-732', pattern: 'fsGroup\\s*:\\s*0\\b', title: 'Kubernetes Pod sets fsGroup: 0 (root group)', body: 'Root fsGroup expands volume write privileges inside containers.', rec: 'Use a non-zero dedicated fsGroup.' },
+  { id: 'CP-IAC-K8S-026', target: 'k8s', severity: 'high', cwe: 'CWE-284', pattern: 'externalIPs\\s*:', title: 'Kubernetes Service configures externalIPs (MITM risk)', body: 'externalIPs allows intercepting traffic routed to arbitrary node IPs (CVE-2020-8554).', rec: 'Disallow externalIPs via admission policy.' },
+  { id: 'CP-IAC-DOCKER-018', target: 'dockerfile', severity: 'medium', cwe: 'CWE-269', pattern: 'chmod\\s+\\+s\\b', title: 'Dockerfile sets SUID/SGID bit on binary', body: 'SUID/SGID bits enable local privilege escalation paths inside containers.', rec: 'Avoid SUID binaries; use minimal Linux file capabilities only if required.' }
+];
+
+const EXTRA_SECRET_RULES = [
+  ['CP-SEC-GLK-001', '1Password Secret Key', '\\b(A3-[A-Z0-9]{6}-(?:(?:[A-Z0-9]{11})|(?:[A-Z0-9]{6}-[A-Z0-9]{5}))-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5})\\b', 3.4],
+  ['CP-SEC-GLK-002', 'Age Secret Key', '\\b(AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58})\\b', 3.6],
+  ['CP-SEC-GLK-003', 'Airtable API Key', '\\b(pat[A-Za-z0-9]{14}\\.[0-9a-f]{64})\\b', 3.4],
+  ['CP-SEC-GLK-004', 'Algolia Admin API Key', 'algolia[_-]?admin[_-]?(?:api)?[_-]?key\\s*[:=]\\s*[\'"]([a-f0-9]{32})[\'"]', 3.2],
+  ['CP-SEC-GLK-005', 'Alibaba AccessKey ID', '\\b(LTAI[a-zA-Z0-9]{20})\\b', 3.2],
+  ['CP-SEC-GLK-006', 'Asana Personal Access Token', 'asana[_-]?(?:pat|token)\\s*[:=]\\s*[\'"]([0-9]/[0-9]{16}:[a-f0-9]{32})[\'"]', 3.2],
+  ['CP-SEC-GLK-007', 'Atlassian API Token', '\\b(ATATT3xFfGF0[A-Za-z0-9\\-_]{40,})\\b', 3.5],
+  ['CP-SEC-GLK-008', 'Auth0 Client Secret', 'auth0[_-]?client[_-]?secret\\s*[:=]\\s*[\'"]([A-Za-z0-9\\-_]{32,})[\'"]', 3.5],
+  ['CP-SEC-GLK-009', 'Cloudflare API Token', 'cloudflare[_-]?api[_-]?token\\s*[:=]\\s*[\'"]([A-Za-z0-9\\-_]{37,45})[\'"]', 3.5],
+  ['CP-SEC-GLK-010', 'Cloudflare R2 Secret Key', 'r2[_-]?secret[_-]?access[_-]?key\\s*[:=]\\s*[\'"]([a-f0-9]{48,64})[\'"]', 3.4],
+  ['CP-SEC-GLK-011', 'Clojars Deploy Token', '\\b(CLOJARS_[a-zA-Z0-9]{60})\\b', 3.5],
+  ['CP-SEC-GLK-012', 'Cohere API Token', 'cohere[_-]?api[_-]?key\\s*[:=]\\s*[\'"]([A-Za-z0-9]{38,44})[\'"]', 3.4],
+  ['CP-SEC-GLK-013', 'Databricks API Token', '\\b(dapi[a-h0-9]{32}(?:-[1-9])?)\\b', 3.3],
+  ['CP-SEC-GLK-014', 'Datadog Access Token', 'dd[_-]?api[_-]?key\\s*[:=]\\s*[\'"]([a-f0-9]{32})[\'"]', 3.2],
+  ['CP-SEC-GLK-015', 'DeepSeek API Key', 'deepseek[_-]?api[_-]?key\\s*[:=]\\s*[\'"](sk-[A-Za-z0-9]{24,})[\'"]', 3.4],
+  ['CP-SEC-GLK-016', 'DigitalOcean PAT', '\\b(dop_v1_[a-f0-9]{64})\\b', 3.4],
+  ['CP-SEC-GLK-017', 'DigitalOcean OAuth Token', '\\b(doo_v1_[a-f0-9]{64})\\b', 3.4],
+  ['CP-SEC-GLK-018', 'DigitalOcean Refresh Token', '\\b(dor_v1_[a-f0-9]{64})\\b', 3.4],
+  ['CP-SEC-GLK-019', 'Discord Bot Token', 'discord[_-]?bot[_-]?token\\s*[:=]\\s*[\'"]([A-Za-z0-9\\._\\-]{50,})[\'"]', 3.5],
+  ['CP-SEC-GLK-020', 'Docker Hub PAT', '\\b(dckr_pat_[A-Za-z0-9\\-_]{24,})\\b', 3.4],
+  ['CP-SEC-GLK-021', 'Dropbox Access Token', '\\b(sl\\.[A-Za-z0-9\\-_]{100,})\\b', 3.6],
+  ['CP-SEC-GLK-022', 'Duffel API Token', '\\b(duffel_(?:test|live)_[A-Za-z0-9\\-_]{40,})\\b', 3.4],
+  ['CP-SEC-GLK-023', 'Dynatrace API Token', '\\b(dt0c01\\.[A-Z0-9]{24}\\.[A-Z0-9]{64})\\b', 3.5],
+  ['CP-SEC-GLK-024', 'EasyPost API Key', '\\b(EZ(?:AK|TK)[a-z0-9]{54})\\b', 3.4],
+  ['CP-SEC-GLK-025', 'Fastly API Token', 'fastly[_-]?(?:api)?[_-]?token\\s*[:=]\\s*[\'"]([A-Za-z0-9\\-_]{32})[\'"]', 3.4],
+  ['CP-SEC-GLK-026', 'Figma Personal Access Token', '\\b(figd_[A-Za-z0-9\\-_]{40,})\\b', 3.5],
+  ['CP-SEC-GLK-027', 'Flutterwave Secret Key', '\\b(FLWSECK-[0-9a-f]{32}-X)\\b', 3.4],
+  ['CP-SEC-GLK-028', 'Fly.io API Token', '\\b(fo1_[A-Za-z0-9\\-_]{40,})\\b', 3.5],
+  ['CP-SEC-GLK-029', 'Frame.io API Token', '\\b(fio-u-[A-Za-z0-9\\-_=]{64})\\b', 3.5],
+  ['CP-SEC-GLK-030', 'Grafana API Key', '\\b(glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})\\b', 3.4],
+  ['CP-SEC-GLK-031', 'Grafana Cloud Token', '\\b(glc_[A-Za-z0-9+/=]{32,})\\b', 3.4],
+  ['CP-SEC-GLK-032', 'HashiCorp Vault Token', '\\b(hvs\\.[A-Za-z0-9\\-_]{24,})\\b', 3.4],
+  ['CP-SEC-GLK-033', 'HashiCorp Terraform Cloud Token', '\\b([a-z0-9]{14}\\.atlasv1\\.[a-z0-9\\-_=]{60,70})\\b', 3.5],
+  ['CP-SEC-GLK-034', 'Heroku API Key', 'heroku[_-]?api[_-]?key\\s*[:=]\\s*[\'"]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\'"]', 3.2],
+  ['CP-SEC-GLK-035', 'HubSpot API Key', '\\b(pat-(?:na1|eu1)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b', 3.3],
+  ['CP-SEC-GLK-036', 'LaunchDarkly Access Token', '\\b(api-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b', 3.3],
+  ['CP-SEC-GLK-037', 'Linear API Key', '\\b(lin_api_[A-Za-z0-9]{40})\\b', 3.5],
+  ['CP-SEC-GLK-038', 'Lob Live API Key', '\\b(live_[0-9a-f]{35})\\b', 3.3],
+  ['CP-SEC-GLK-039', 'Mailgun Private API Key', '\\b(key-[0-9a-f]{32})\\b', 3.3],
+  ['CP-SEC-GLK-040', 'Mapbox Access Token', '\\b(sk\\.eyJ[A-Za-z0-9\\-_]{40,}\\.[A-Za-z0-9\\-_]{20,})\\b', 3.6],
+  ['CP-SEC-GLK-041', 'MessageBird API Key', 'messagebird[_-]?api[_-]?key\\s*[:=]\\s*[\'"]([A-Za-z0-9]{25})[\'"]', 3.3],
+  ['CP-SEC-GLK-042', 'Mistral API Key', 'mistral[_-]?api[_-]?key\\s*[:=]\\s*[\'"]([A-Za-z0-9]{32})[\'"]', 3.4],
+  ['CP-SEC-GLK-043', 'Netlify Access Token', '\\b(nfp_[A-Za-z0-9]{36,})\\b', 3.4],
+  ['CP-SEC-GLK-044', 'New Relic User API Key', '\\b(NRAK-[A-Z0-9]{27})\\b', 3.4],
+  ['CP-SEC-GLK-045', 'Notion Integration Secret', '\\b(ntn_[0-9]{11}[A-Za-z0-9]{30,}|secret_[A-Za-z0-9]{43})\\b', 3.5],
+  ['CP-SEC-GLK-046', 'NPM Automation Token', '\\b(npm_[A-Za-z0-9]{36})\\b', 3.5],
+  ['CP-SEC-GLK-047', 'Okta API Token', 'okta[_-]?api[_-]?token\\s*[:=]\\s*[\'"](00[A-Za-z0-9\\-_]{40})[\'"]', 3.5],
+  ['CP-SEC-GLK-048', 'PlanetScale Password', '\\b(pscale_pw_[A-Za-z0-9\\-_]{32,})\\b', 3.5],
+  ['CP-SEC-GLK-049', 'PlanetScale OAuth Token', '\\b(pscale_oauth_[A-Za-z0-9\\-_]{32,})\\b', 3.5],
+  ['CP-SEC-GLK-050', 'Postman API Key', '\\b(PMAK-[0-9a-f]{24}-[0-9a-f]{34})\\b', 3.5],
+  ['CP-SEC-GLK-051', 'PyPI API Token', '\\b(pypi-AgEIcHlwaS5vcmc[A-Za-z0-9\\-_]{50,})\\b', 3.6],
+  ['CP-SEC-GLK-052', 'Resend API Key', '\\b(re_[A-Za-z0-9]{28,})\\b', 3.4],
+  ['CP-SEC-GLK-053', 'RubyGems API Key', '\\b(rubygems_[0-9a-f]{48})\\b', 3.4],
+  ['CP-SEC-GLK-054', 'Sentry Auth Token', '\\b(sntrys_[A-Za-z0-9+/=]{50,})\\b', 3.6],
+  ['CP-SEC-GLK-055', 'Shopify Access Token', '\\b(shpat_[0-9a-f]{32})\\b', 3.4],
+  ['CP-SEC-GLK-056', 'Twilio API Key', '\\b(SK[0-9a-f]{32})\\b', 3.3],
+  ['CP-SEC-GLK-057', 'Vercel Access Token', '\\b(vcp_[A-Za-z0-9]{30,})\\b', 3.4],
+  ['CP-SEC-GLK-058', 'Square Access Token', '\\b(sq0atp-[0-9A-Za-z\\-_]{22})\\b', 3.4],
+  ['CP-SEC-GLK-059', 'Squarespace API Key', 'squarespace[_-]?api[_-]?key\\s*[:=]\\s*[\'"]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\'"]', 3.3],
+  ['CP-SEC-GLK-060', 'SendGrid API Key', '\\b(SG\\.[A-Za-z0-9\\-_]{22}\\.[A-Za-z0-9\\-_]{43})\\b', 3.5]
+].map(([id, provider, pattern, minEntropy]) => ({ id, provider, pattern, minEntropy }));
+
 async function main() {
+  const resDataDir = path.join(repoRoot, 'apps', 'desktop', 'resources', 'data');
   await fs.mkdir(dataDir, { recursive: true });
-  await fs.writeFile(
-    path.join(dataDir, 'retirejs-repo.json'),
-    JSON.stringify(
-      {
-        schemaVersion: '1.0',
-        source: 'retirejs-curated-offline',
-        generatedAt: new Date().toISOString(),
-        libraries: RETIREJS_LIBRARIES
-      },
-      null,
-      2
-    ) + '\n',
-    'utf8'
-  );
-  await fs.writeFile(
-    path.join(dataDir, 'nuclei-passive-rules.json'),
-    JSON.stringify(
-      {
-        schemaVersion: '1.0',
-        source: 'nuclei-passive-read-only',
-        generatedAt: new Date().toISOString(),
-        rules: NUCLEI_PASSIVE_RULES
-      },
-      null,
-      2
-    ) + '\n',
-    'utf8'
-  );
+  await fs.mkdir(resDataDir, { recursive: true });
+  const retireJson = JSON.stringify({ schemaVersion: '1.0', source: 'retirejs-curated-offline', generatedAt: new Date().toISOString(), libraries: RETIREJS_LIBRARIES }, null, 2) + '\n';
+  const nucleiJson = JSON.stringify({ schemaVersion: '1.0', source: 'nuclei-passive-read-only', generatedAt: new Date().toISOString(), rules: NUCLEI_PASSIVE_RULES }, null, 2) + '\n';
+  const secretsJson = JSON.stringify({ schemaVersion: '1.0', source: 'gitleaks-mit-calibrated-offline', generatedAt: new Date().toISOString(), rules: EXTRA_SECRET_RULES }, null, 2) + '\n';
+
+  await fs.writeFile(path.join(dataDir, 'retirejs-repo.json'), retireJson, 'utf8');
+  await fs.writeFile(path.join(resDataDir, 'retirejs-repo.json'), retireJson, 'utf8');
+  await fs.writeFile(path.join(dataDir, 'nuclei-passive-rules.json'), nucleiJson, 'utf8');
+  await fs.writeFile(path.join(resDataDir, 'nuclei-passive-rules.json'), nucleiJson, 'utf8');
+  await fs.writeFile(path.join(dataDir, 'secrets-rules.json'), secretsJson, 'utf8');
+  await fs.writeFile(path.join(resDataDir, 'secrets-rules.json'), secretsJson, 'utf8');
+
+  const iacPath = path.join(dataDir, 'iac-rules.json');
+  const iac = JSON.parse(await fs.readFile(iacPath, 'utf8'));
+  const iacIds = new Set(iac.rules.map((r) => r.id));
+  for (const r of EXTRA_IAC_RULES) {
+    if (!iacIds.has(r.id)) {
+      iac.rules.push(r);
+      iacIds.add(r.id);
+    }
+  }
+  iac.version = '3.4.2';
+  const iacJson = JSON.stringify(iac, null, 2) + '\n';
+  await fs.writeFile(iacPath, iacJson, 'utf8');
+  await fs.writeFile(path.join(resDataDir, 'iac-rules.json'), iacJson, 'utf8');
+
   console.log(
-    `Generated offline passive packs: ${RETIREJS_LIBRARIES.length} RetireJS libraries, ${NUCLEI_PASSIVE_RULES.length} passive Nuclei rules.`
+    `Generated offline packs: ${RETIREJS_LIBRARIES.length} RetireJS libs, ${NUCLEI_PASSIVE_RULES.length} passive Nuclei rules, ${iac.rules.length} IaC rules, ${EXTRA_SECRET_RULES.length} extra Gitleaks secret rules.`
   );
 }
 

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { FindingCategory, FindingSeverity, NormalizedDiagnostic } from '../types/review.js';
-import { maskSecrets, readTextLinesStreaming, resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
+import { isLikelyMinifiedContent, maskSecrets, readTextLinesStreaming, resolveSafeDirectory, safeResolveInside, toPosixPath } from '../utils/platform.js';
 
 const require = createRequire(import.meta.url);
 
@@ -166,11 +166,21 @@ export async function scanContentForRedosDiagnostics(
   for (const cand of candidateRegexes.slice(0, 6)) {
     const verdict = await verifyRegexRedos(cand.source, cand.flags, 450);
     if (verdict.vulnerable) {
+      const comp = String(verdict.complexity || '');
+      const isExponential = /exponential/i.test(comp);
+      const is2ndPoly = /2nd\s*degree\s*polynomial/i.test(comp);
+      const isSimpleLineOrPathMatcher =
+        /^\^[^$]*\\s\+[^$]*\$$/.test(cand.source) ||
+        /\.(?:tsx|jsx|ts|js|ya\?ml|md|exe)\$/i.test(cand.source) ||
+        /\/\/\.\*\$$/.test(cand.source);
+      // Skip low-signal 2nd-degree polynomial reports on short line-anchored or file-path matchers
+      if (is2ndPoly && isSimpleLineOrPathMatcher) continue;
+      const severity: FindingSeverity = isExponential ? 'high' : is2ndPoly ? 'low' : 'medium';
       const witnessText = verdict.witness ? ` Attack witness: ${verdict.witness.slice(0, 90)}.` : '';
       out.push(
         makeDiag(
           'CP-SEC-REDOS-001',
-          'high',
+          severity,
           'security',
           relFile,
           lineNumberAt(content, cand.index),
@@ -347,6 +357,10 @@ export async function runExtendedDetectors(options: ExtendedDetectorOptions): Pr
       continue;
     }
 
+    if (isCode && isLikelyMinifiedContent(content, relFile)) {
+      continue;
+    }
+
     // Tracked secret / environment / private key files committed in repo tree (CP-SEC-TRACKED-ENV-001)
     if (
       !isTest &&
@@ -374,8 +388,13 @@ export async function runExtendedDetectors(options: ExtendedDetectorOptions): Pr
         const scripts = pkg.scripts ?? {};
         for (const hookName of ['preinstall', 'install', 'postinstall', 'prepare', 'preuninstall']) {
           const cmd = scripts[hookName];
+          const isHarmlessBanner =
+            typeof cmd === 'string' &&
+            /^node\s+-e\s+["']console\.log\([^)]*\)["']\s*$/i.test(cmd.trim()) &&
+            !/(?:fetch|http|require|import|child_process|eval|exec|fs\.|process\.env)/i.test(cmd);
           if (
             typeof cmd === 'string' &&
+            !isHarmlessBanner &&
             /(?:curl\s+|wget\s+|powershell|iwr\b|bash\s+-c|sh\s+-c|node\s+-e|eval\s*\(|atob\(|fromCharCode)/i.test(cmd)
           ) {
             const hookLineIdx = Math.max(0, lines.findIndex((l) => l.includes(`"${hookName}"`)));
@@ -700,7 +719,10 @@ export async function runExtendedDetectors(options: ExtendedDetectorOptions): Pr
       );
     }
 
-    if (/(?:origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[:=]\s*['"]\*['"])[\s\S]{0,160}?(?:credentials\s*:\s*true|Access-Control-Allow-Credentials['"]?\s*[:=]\s*['"]?true)/i.test(content)) {
+    if (
+      !/(?:^|\/)(?:sast\/(?:ast-queries|builtin-rules|rule-packs)|audit\/(?:extended-detectors|llm-security-scanner|universal-domain-scanners))\.ts$/i.test(relFile) &&
+      /(?:origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[:=]\s*['"]\*['"])[\s\S]{0,160}?(?:credentials\s*:\s*true|Access-Control-Allow-Credentials['"]?\s*[:=]\s*['"]?true)/i.test(content)
+    ) {
       diagnostics.push(
         makeDiag(
           'CP-ENV-002',
@@ -741,11 +763,15 @@ export async function runExtendedDetectors(options: ExtendedDetectorOptions): Pr
     }
 
     // --- 5. Reliability & Error Handling ---
+    const isCriticalReliabilityPath =
+      /(?:^|\/)(?:auth|pay|payment|billing|stripe|wallet|ledger|checkout|refund|db|database|sql|migrations?|security|crypto|webhook|api)\b/i.test(
+        relFile
+      );
     for (const emptyCatch of content.matchAll(/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g)) {
       diagnostics.push(
         makeDiag(
           'CP-REL-001',
-          'high',
+          isCriticalReliabilityPath ? 'high' : 'medium',
           'reliability',
           relFile,
           lineNumberAt(content, emptyCatch.index ?? 0),
@@ -990,6 +1016,63 @@ export async function runExtendedDetectors(options: ExtendedDetectorOptions): Pr
       );
     }
 
+    // Uncleaned requestAnimationFrame or IntersectionObserver leak (CP-PERF-LEAK-003)
+    if (isCode && !isTest) {
+      if (/\brequestAnimationFrame\s*\(/.test(content) && !/\bcancelAnimationFrame\s*\(/.test(content) && /\b(?:while|setInterval|class\s+|addEventListener)\b/.test(content)) {
+        const rafIdx = content.search(/\brequestAnimationFrame\s*\(/);
+        diagnostics.push(
+          makeDiag(
+            'CP-PERF-LEAK-003',
+            'medium',
+            'performance',
+            relFile,
+            lineNumberAt(content, Math.max(0, rafIdx)),
+            '`requestAnimationFrame(...)` loop registered without any matching `cancelAnimationFrame(...)` teardown.',
+            'Track the animation frame ID and cancel it on page visibility change, route navigation, or unmount.',
+            lines[lineNumberAt(content, Math.max(0, rafIdx)) - 1]
+          )
+        );
+      } else if (/\bnew\s+IntersectionObserver\s*\(/.test(content) && !/\.(?:disconnect|unobserve)\s*\(/.test(content)) {
+        const ioIdx = content.search(/\bnew\s+IntersectionObserver\s*\(/);
+        diagnostics.push(
+          makeDiag(
+            'CP-PERF-LEAK-003',
+            'low',
+            'performance',
+            relFile,
+            lineNumberAt(content, Math.max(0, ioIdx)),
+            '`IntersectionObserver` created without `.disconnect()` or `.unobserve()` teardown.',
+            'Call `observer.disconnect()` on unmount or page teardown to prevent detached DOM node leaks.',
+            lines[lineNumberAt(content, Math.max(0, ioIdx)) - 1]
+          )
+        );
+      }
+    }
+
+    // Missing Rate-Limiting on public mutating/auth API routes (CP-SEC-RATELIMIT-001)
+    if (
+      isCode &&
+      !isTest &&
+      /(?:^|\/)(?:api|routes?|controllers?)\//i.test(relFile) &&
+      /(?:export\s+(?:default\s+)?(?:async\s+)?function\s+handler|export\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|DELETE)|(?:app|router)\.(?:post|put|patch|delete)\s*\()/i.test(content) &&
+      !/(?:rateLimit|ratelimit|limiter|throttle|upstash|429|Too Many Requests|slidingWindow|tokenBucket)/i.test(content) &&
+      !/(?:health|ping|version|metrics)\.(?:ts|js|mjs)$/i.test(baseName)
+    ) {
+      const rlIdx = content.search(/(?:export\s+(?:default\s+)?(?:async\s+)?function\s+handler|export\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|DELETE)|(?:app|router)\.(?:post|put|patch|delete)\s*\()/i);
+      diagnostics.push(
+        makeDiag(
+          'CP-SEC-RATELIMIT-001',
+          'medium',
+          'security',
+          relFile,
+          lineNumberAt(content, Math.max(0, rlIdx)),
+          'Mutating/serverless API endpoint lacks visible rate-limiting or abuse-throttling protection.',
+          'Add IP/token-scoped rate limiting (e.g., Upstash Ratelimit, Redis sliding window, or edge firewall rules returning HTTP 429).',
+          lines[lineNumberAt(content, Math.max(0, rlIdx)) - 1]
+        )
+      );
+    }
+
     // WebSocket missing origin / auth guard (CP-SEC-WS-001)
     if (
       isCode &&
@@ -1080,23 +1163,37 @@ export async function runExtendedDetectors(options: ExtendedDetectorOptions): Pr
       }
 
       // Prototype Pollution recursive/loop key assignment (CP-SEC-PROTO-001)
+      // Only flag dynamic Object.keys/for-in assignments when not guarded and not iterating static literals/null-proto dicts
       const protoMatch =
         /\bfor\s*\(\s*(?:const|let|var)\s+([A-Za-z0-9_$]+)\s+(?:in\s+|of\s+Object\.(?:keys|entries)\()[\s\S]{0,220}?\b[A-Za-z0-9_$]+\[\s*\1\s*\]\s*=/m.exec(
           content
         );
-      if (protoMatch && !/__proto__|constructor|Object\.hasOwn|hasOwnProperty/i.test(protoMatch[0])) {
-        diagnostics.push(
-          makeDiag(
-            'CP-SEC-PROTO-001',
-            'high',
-            'security',
-            relFile,
-            lineNumberAt(content, protoMatch.index),
-            'Dynamic property merge assigns arbitrary keys (`target[key] = ...`) without filtering `__proto__`, `constructor`, or `prototype`.',
-            'Skip unsafe keys (`__proto__`, `constructor`, `prototype`) or use `Object.hasOwn` / `Map` for arbitrary key dictionaries.',
-            protoMatch[0].split('\n')[0]
-          )
-        );
+      if (
+        protoMatch &&
+        !/__proto__|constructor|Object\.hasOwn|hasOwnProperty|Object\.create\s*\(\s*null\s*\)|new\s+Map\s*\(/i.test(
+          protoMatch[0]
+        ) &&
+        !/\bin\s+\[/.test(protoMatch[0])
+      ) {
+        const surrounding = content.slice(Math.max(0, protoMatch.index - 220), protoMatch.index + protoMatch[0].length + 80);
+        const likelyUntrustedSource =
+          /\b(?:req\.|request\.|body|query|params|input|payload|src|source|options|opts|merge|extend|assign|deep|clone|data)\b/i.test(
+            surrounding
+          );
+        if (likelyUntrustedSource) {
+          diagnostics.push(
+            makeDiag(
+              'CP-SEC-PROTO-001',
+              'high',
+              'security',
+              relFile,
+              lineNumberAt(content, protoMatch.index),
+              'Dynamic property merge assigns arbitrary keys (`target[key] = ...`) without filtering `__proto__`, `constructor`, or `prototype`.',
+              'Skip unsafe keys (`__proto__`, `constructor`, `prototype`) or use `Object.hasOwn` / `Map` for arbitrary key dictionaries.',
+              protoMatch[0].split('\n')[0]
+            )
+          );
+        }
       }
 
       // Synchronous blocking I/O inside HTTP route/controller handler (CP-PERF-SYNC-001)

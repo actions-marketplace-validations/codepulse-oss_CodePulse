@@ -258,6 +258,7 @@ export interface SsrfFetchOptions {
   airGapMode?: boolean;
   dnsLookup?: CustomDnsResolver;
   maxRedirects?: number;
+  maxBodyBytes?: number;
 }
 
 export interface SsrfFetchResult {
@@ -357,14 +358,44 @@ export async function safeFetchWithSsrfPinning(
       throw new Error('No HTTP response received');
     }
     const finalResponse = lastRes;
+    const isHead = (options.method ?? 'GET') === 'HEAD';
+    const maxBodyBytes = options.maxBodyBytes ?? 6_000_000;
+    let bufferedText = '';
+    if (!isHead && finalResponse.body) {
+      const reader = finalResponse.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          const remaining = maxBodyBytes - total;
+          if (remaining <= 0) {
+            await reader.cancel().catch(() => undefined);
+            break;
+          }
+          if (value.byteLength > remaining) {
+            chunks.push(value.subarray(0, remaining));
+            total += remaining;
+            await reader.cancel().catch(() => undefined);
+            break;
+          }
+          chunks.push(value);
+          total += value.byteLength;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      bufferedText = Buffer.concat(chunks, total).toString('utf8');
+    }
     return {
       status: finalResponse.status,
       headers: finalResponse.headers as unknown as Headers,
       finalUrl: current.href,
       redirectChain,
       text: async (maxBytes = 1_500_000) => {
-        const raw = await finalResponse.text();
-        return raw.length > maxBytes ? raw.slice(0, maxBytes) : raw;
+        return bufferedText.length > maxBytes ? bufferedText.slice(0, maxBytes) : bufferedText;
       }
     };
   } finally {

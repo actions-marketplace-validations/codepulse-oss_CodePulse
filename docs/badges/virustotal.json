@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "VirusTotal Windows",
-  "message": "0/47 clean (v3.4.1)",
-  "color": "brightgreen"
+  "message": "Queued - View Hash (v3.4.4)",
+  "color": "blue"
 }

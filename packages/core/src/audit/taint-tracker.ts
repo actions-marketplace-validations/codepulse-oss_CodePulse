@@ -13,6 +13,7 @@ import {
 } from '../types/review.js';
 import {
   extractSfcScriptPreservingLines,
+  isLikelyMinifiedContent,
   maskSecrets,
   resolveSafeDirectory,
   safeResolveInside,
@@ -37,7 +38,7 @@ interface SinkSpec {
 }
 
 const TAINT_SOURCE_RE =
-  /\b(?:req\.(?:body|query|params)|request\.(?:args|form)|searchParams\.get|url\.searchParams|ctx\.request\.body|event\.body|process\.argv|c\.Query|c\.Param)\b|\b(?:req|request)\.(?:json|formData|text)\s*\(|\br\.URL\.Query\s*\(/;
+  /\b(?:req\.(?:body|query|params)|request\.(?:args|form)|searchParams\.get|url\.searchParams|ctx\.request\.body|event\.body|c\.Query|c\.Param)\b|\b(?:req|request)\.(?:json|formData|text)\s*\(|\br\.URL\.Query\s*\(/;
 
 const SANITIZER_RE =
   /\b(?:z\.[A-Za-z]+\([^)]*\)\.parse|safeParse|valibot|DOMPurify\.sanitize|escapeHtml|validator\.escape|resolveContainedPath|safeResolveInside)\b|\b(?:Number|parseInt|Boolean)\s*\(/;
@@ -66,7 +67,7 @@ const SINKS: SinkSpec[] = [
     severity: 'critical',
     category: 'security',
     cwe: 'CWE-94',
-    regex: /\b(?:eval|exec|new\s+Function)\s*\(\s*([^)]+)\)/g,
+    regex: /(?<![.$\w])\b(?:eval|exec|new\s+Function)\s*\(\s*([^)]+)\)/g,
     recommendation: 'Remove `eval`/`new Function` on untrusted data; parse structured JSON or allowlisted actions.'
   },
   {
@@ -82,7 +83,7 @@ const SINKS: SinkSpec[] = [
     severity: 'high',
     category: 'security',
     cwe: 'CWE-22',
-    regex: /\b(?:fs\.(?:readFile|writeFile|createReadStream|rm|unlink)|path\.(?:join|resolve)|os\.path\.join)\s*\([^)]*\)/g,
+    regex: /\b(?:fs\.(?:readFile|writeFile|createReadStream|rm|unlink)|os\.path\.join)\s*\([^)]*\)/g,
     recommendation: 'Canonicalize paths with `path.resolve` and verify containment inside the sanctioned root directory.'
   }
 ];
@@ -421,13 +422,22 @@ export async function runCrossFileTaintTracker(options: TaintTrackOptions): Prom
   return findings;
 }
 
-export type PiiEntityKind = 'EMAIL' | 'PHONE' | 'NATIONAL_ID' | 'PAYMENT_CARD' | 'IP_ADDRESS' | 'HEALTH_PHI';
+export type PiiEntityKind =
+  | 'EMAIL'
+  | 'PHONE'
+  | 'NATIONAL_ID'
+  | 'PAYMENT_CARD'
+  | 'IP_ADDRESS'
+  | 'HEALTH_PHI'
+  | 'TOKEN_CREDENTIAL'
+  | 'PASSWORD'
+  | 'ADDRESS';
 
 export interface RopaFlowEdge {
   sourceFile: string;
   piiClass: PiiEntityKind;
   variable: string;
-  sinkType: 'logger' | 'sentry' | 'localStorage' | 'url_query' | 'webhook';
+  sinkType: 'logger' | 'sentry' | 'localStorage' | 'url_query' | 'webhook' | 'analytics' | 'response_leak';
   line: number;
   regulations: string[];
 }
@@ -445,8 +455,11 @@ const PII_CLASSIFIERS: Array<{ kind: PiiEntityKind; varRe: RegExp; regs: string[
   { kind: 'NATIONAL_ID', varRe: /\b(?:ssn|socialSecurity|nationalId|national_id|iqama|passportNumber|taxId)\b/i, regs: ['GDPR Art. 9', 'Saudi PDPL Art. 11', 'CCPA'] },
   { kind: 'PAYMENT_CARD', varRe: /\b(?:cardNumber|card_number|pan|cvv|iban|bankAccount|routingNumber)\b/i, regs: ['PCI-DSS Req 3', 'GDPR Art. 32', 'Saudi PDPL'] },
   { kind: 'HEALTH_PHI', varRe: /\b(?:diagnosis|medicalRecord|patientId|patientName|healthStatus|prescription)\b/i, regs: ['HIPAA §164.312', 'GDPR Art. 9', 'Saudi PDPL'] },
+  { kind: 'PASSWORD', varRe: /\b(?:password|userPassword|passwd|passcode|hashedPassword|rawPassword)\b/i, regs: ['GDPR Art. 32', 'Saudi PDPL', 'OWASP ASVS'] },
+  { kind: 'TOKEN_CREDENTIAL', varRe: /\b(?:accessToken|refreshToken|authToken|sessionToken|resetToken|apiKey|idToken)\b/i, regs: ['GDPR Art. 32', 'OWASP ASVS', 'CWE-522'] },
   { kind: 'EMAIL', varRe: /\b(?:userEmail|customerEmail|emailAddress|email)\b/i, regs: ['GDPR Art. 5', 'Saudi PDPL', 'CCPA'] },
   { kind: 'PHONE', varRe: /\b(?:phoneNumber|phone_number|mobileNumber|phone)\b/i, regs: ['GDPR Art. 5', 'Saudi PDPL', 'CCPA'] },
+  { kind: 'ADDRESS', varRe: /\b(?:streetAddress|homeAddress|billingAddress|shippingAddress|postalCode|zipCode)\b/i, regs: ['GDPR Art. 5', 'Saudi PDPL', 'CCPA'] },
   { kind: 'IP_ADDRESS', varRe: /\b(?:clientIp|remoteAddress|ipAddress|xForwardedFor)\b/i, regs: ['GDPR Art. 4', 'ePrivacy', 'Saudi PDPL'] }
 ];
 
@@ -476,9 +489,21 @@ const PII_UNSAFE_SINKS: Array<{
   },
   {
     type: 'url_query',
-    sinkRe: /\b(?:URLSearchParams|window\.location|router\.push|redirect)\b.*\?/i,
+    sinkRe: /(?:\b(?:URLSearchParams|window\.location|location\.href|router\.push|redirect|searchParams\.set|params\.set)\b|`[^`]*\?[^`]*(?:email|phone|token|ssn|nationalId|password|address)[^`]*\$\{|['"][^'"]*[?&](?:email|phone|token|ssn|password)=['"]\s*\+)/i,
     severity: 'high',
-    recommendation: 'Move PII parameters from query strings (leaked via browser history, Referer & proxy logs) into POST request bodies.'
+    recommendation: 'Move PII parameters from query strings (leaked via browser history, Referer & proxy logs) into POST request bodies or opaque tokens.'
+  },
+  {
+    type: 'analytics',
+    sinkRe: /\b(?:gtag|mixpanel\.track|posthog\.capture|segment\.track|analytics\.track|plausible)\s*\(/i,
+    severity: 'high',
+    recommendation: 'Strip raw PII/identifiers before sending events to third-party analytics services.'
+  },
+  {
+    type: 'response_leak',
+    sinkRe: /\b(?:res\.json|reply\.send|Response\.json|NextResponse\.json)\s*\([^)]*\b(?:password|passwd|ssn|nationalId|iqama|cardNumber|cvv|accessToken|refreshToken)\b/i,
+    severity: 'high',
+    recommendation: 'Project explicit safe response DTO fields and never serialize raw credentials, passwords, or national IDs in HTTP responses.'
   },
   {
     type: 'webhook',
@@ -506,12 +531,14 @@ export async function buildRopaDataFlowMap(options: {
     const posix = toPosixPath(rel);
     if (!/\.(?:ts|tsx|js|jsx|mjs|py|go)$/i.test(posix)) continue;
     if (/(?:^|\/)(?:__tests__|tests?|spec|e2e|benchmarks?)\/|\.(?:test|spec|min|d)\./i.test(posix)) continue;
+    if (/(?:^|\/)(?:sast\/(?:builtin-rules|secret-registry|ast-queries|rule-packs)|audit\/(?:taint-tracker|extended-detectors|universal-domain-scanners|llm-security-scanner))\.ts$/i.test(posix)) continue;
     let content = '';
     try {
       const abs = safeResolveInside(safeRoot, posix);
       const st = await fs.stat(abs);
       if (!st.isFile() || st.size === 0 || st.size > 350_000) continue;
       content = await fs.readFile(abs, 'utf8');
+      if (isLikelyMinifiedContent(content, posix)) continue;
     } catch {
       continue;
     }
@@ -525,7 +552,8 @@ export async function buildRopaDataFlowMap(options: {
       for (const sink of PII_UNSAFE_SINKS) {
         if (!sink.sinkRe.test(line)) continue;
         if (/(?:redact|maskSecrets|hashPii|sha256|sanitized)/i.test(line)) continue;
-
+        // Skip benign `encodeURIComponent`? No — encoding still leaks PII in query strings & referer logs!
+        // Only require explicit masking/hashing.
         for (const cls of PII_CLASSIFIERS) {
           const m = cls.varRe.exec(line);
           if (!m?.[0]) continue;

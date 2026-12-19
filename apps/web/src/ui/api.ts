@@ -151,13 +151,40 @@ export async function withButtonLoading<T>(btnEl: HTMLButtonElement | HTMLElemen
   }
 }
 
+const inflightGetDedup = new Map<string, Promise<unknown>>();
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function api<T = any>(url: string, opts: RequestInit = {}): Promise<T> {
+  const method = (opts.method || 'GET').toUpperCase();
+  const isDedupGraphGet = method === 'GET' && /\/api\/graph\/[^/]+(?:\/pagerank)?(?:\?|$)/.test(url);
+  if (isDedupGraphGet && inflightGetDedup.has(url)) {
+    return inflightGetDedup.get(url) as Promise<T>;
+  }
+  const run = (async (): Promise<T> => {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((opts.headers as Record<string, string>) || {}) };
   if (state.authToken) {
     headers.Authorization = `Bearer ${state.authToken}`;
   }
-  const res = await fetch(url, { ...opts, headers });
+  let res: Response;
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    res = await fetch(url, { ...opts, headers });
+  } catch (err) {
+    const dur = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+    const isAbort = (err as Error)?.name === 'AbortError';
+    if (!url.includes('/api/telemetry/')) {
+      window.dispatchEvent(
+        new CustomEvent('cp:flight-event', {
+          detail: {
+            level: isAbort ? 'warn' : 'error',
+            event: isAbort ? 'fetch_aborted' : 'fetch_failed',
+            message: `${opts.method || 'GET'} ${url} (${dur}ms): ${(err as Error)?.message || String(err)}`
+          }
+        })
+      );
+    }
+    throw err;
+  }
   const rawJson = (await res.json().catch(() => null)) as (T & { errorCode?: string; error?: string }) | null;
   const json = (rawJson && typeof rawJson === 'object' ? rawJson : {}) as T & {
     errorCode?: string;
@@ -188,6 +215,12 @@ export async function api<T = any>(url: string, opts: RequestInit = {}): Promise
     } as T;
   }
   return json;
+  })();
+  if (isDedupGraphGet) {
+    inflightGetDedup.set(url, run);
+    run.finally(() => inflightGetDedup.delete(url));
+  }
+  return run;
 }
 
 export function openExternalDoc(ev: Event, url: string): void {
