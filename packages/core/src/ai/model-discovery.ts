@@ -347,17 +347,47 @@ function computeKeysFingerprint(
   apiKeys: Record<string, string | undefined> = {},
   baseUrls: Record<string, string | undefined> = {}
 ): string {
-  const hash = crypto.createHash('sha256');
   const keysEntries: Array<[string, string]> = [];
   for (const p of PROVIDER_REGISTRY) {
     const k = (apiKeys[p.id] ?? process.env[p.envKeyName] ?? '').trim();
     const b = (baseUrls[p.id] ?? '').trim();
-    if (k && k !== 'local') keysEntries.push([`k:${p.id}`, crypto.createHash('sha256').update(k).digest('hex').slice(0, 12)]);
+    if (k && k !== 'local') {
+      keysEntries.push([`k:${p.id}`, crypto.scryptSync(k, 'cp-catalog-cache-v1', 8).toString('hex')]);
+    }
     if (b) keysEntries.push([`b:${p.id}`, b]);
   }
   keysEntries.sort((a, b) => a[0].localeCompare(b[0]));
-  hash.update(JSON.stringify(keysEntries));
-  return hash.digest('hex').slice(0, 16);
+  return crypto.createHash('sha256').update(JSON.stringify(keysEntries)).digest('hex').slice(0, 16);
+}
+
+function validateModelDiscoveryUrl(rawUrl: string, allowLocal: boolean): URL | null {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    // Block cloud instance metadata endpoints against SSRF
+    if (
+      host === '169.254.169.254' ||
+      host.startsWith('169.254.') ||
+      host === 'metadata.google.internal' ||
+      host === 'metadata.azure.internal' ||
+      host === '0.0.0.0'
+    ) {
+      return null;
+    }
+    if (!allowLocal && (host === 'localhost' || host === '127.0.0.1' || host === '::1')) {
+      return null;
+    }
+    return u;
+  } catch {
+    return null;
+  }
+}
+
+function stripTrailingSlashes(raw: string): string {
+  let s = raw.trim();
+  while (s.endsWith('/')) s = s.slice(0, -1);
+  return s;
 }
 
 function buildModelsEndpointsForProvider(
@@ -365,7 +395,7 @@ function buildModelsEndpointsForProvider(
   customBaseUrl?: string,
   hasRealKey = false
 ): string[] {
-  const cleanCustom = (customBaseUrl ?? '').trim().replace(/\/+$/, '');
+  const cleanCustom = stripTrailingSlashes(customBaseUrl ?? '');
   if (cleanCustom) {
     const stripped = cleanCustom
       .replace(/\/chat\/completions$/i, '')
@@ -520,13 +550,21 @@ export async function discoverProviderModels(
 
   for (const baseEndpoint of endpoints) {
     if (strictOffline && !isLocalUrl(baseEndpoint)) continue;
-    lastEndpoint = baseEndpoint;
-    const url =
-      provider.protocol === 'gemini-native' && hasRealKey
-        ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}key=${encodeURIComponent(apiKey)}`
-        : baseEndpoint;
+    const isBuiltIn =
+      baseEndpoint === provider.modelsEndpoint ||
+      baseEndpoint === 'https://gen.pollinations.ai/v1/models' ||
+      baseEndpoint === 'https://text.pollinations.ai/models';
+    const validatedUrl = validateModelDiscoveryUrl(baseEndpoint, isBuiltIn || provider.isLocal || Boolean(provider.isCustom) || isLocalUrl(baseEndpoint));
+    if (!validatedUrl) {
+      lastError = `Blocked unsafe model discovery URL: ${baseEndpoint}`;
+      continue;
+    }
+    lastEndpoint = validatedUrl.origin + validatedUrl.pathname;
+    if (provider.protocol === 'gemini-native' && hasRealKey && !isBuiltIn) {
+      validatedUrl.searchParams.set('key', apiKey);
+    }
     try {
-      const res = await fetchImpl(url, {
+      const res = await fetchImpl(validatedUrl.href, {
         method: 'GET',
         headers,
         signal: AbortSignal.timeout(timeoutMs)
