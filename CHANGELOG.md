@@ -2,6 +2,13 @@
 
 All notable changes to **CodePulse** are documented in this file.
 
+## [3.4.5] - 2026-12-19
+
+### Pollinations Free Fix, Fast-Fail on Fatal Errors & Accurate Stage Progress
+- **Fixed `pollinations-free` `gpt-oss` HTTP 400 Cache Bug:** Automatically normalizes legacy/retired anonymous aliases (`gpt-oss`, `gpt-oss-20b`, `ovh-reasoning`) to the working `openai-fast` model (`normalizePollinationsModel`), removes `gpt-oss` from the default `pollinations-free` dropdown, sends `Cache-Control: no-cache` + a random `seed` to bypass Pollinations' stale CDN/server HTTP 400 error cache (`Invalid model or alias: "openai/gpt-6-luna:classic"`), retries once immediately on stale 400 alias responses, and routes keyed Pollinations API keys (`POLLINATIONS_API_KEY`) directly to `https://gen.pollinations.ai/v1/chat/completions` with zero `Bearer local` leak.
+- **Eliminated 26-Minute Dead-Batch Retry Loops:** Added fatal-error fast-abort in `scanMainBranch` (`main-scanner.ts`) so non-retryable `401`/`403` auth errors abort AI discovery immediately and repeated `400`/`404` model/alias errors abort after 2 consecutive failures instead of sleeping 45s across dozens of slices.
+- **Fixed Stage Stepper Progress Pill:** Updated Stage 2/3 discovery progress percentages (`46..60%`) and `renderLiveJobStepperBanner` (`virtual-list.ts`) so slice audits accurately highlight **`4. AI Audit`** instead of prematurely jumping to **`5. Cross-Check`**.
+
 ## [3.4.4] - 2026-12-19
 
 ### Restored Classic 15-Provider Architecture & Kept Saved Profile Deletion

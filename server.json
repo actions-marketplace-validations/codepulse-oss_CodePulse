@@ -7,12 +7,12 @@
     "url": "https://github.com/codepulse-oss/CodePulse",
     "source": "github"
   },
-  "version": "3.4.4",
+  "version": "3.4.5",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@codepulse-oss/cli",
-      "version": "3.4.4",
+      "version": "3.4.5",
       "transport": {
         "type": "stdio"
       },

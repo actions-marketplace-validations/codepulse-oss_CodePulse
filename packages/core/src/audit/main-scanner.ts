@@ -425,6 +425,13 @@ export async function scanMainBranch(
   let resumedFromCheckpoint = false;
   let totalBatchesFailed = 0;
   let slicesPartial = 0;
+  let consecutiveFatalAiErrors = 0;
+  const isFatalAiConfigError = (err: unknown): boolean => {
+    const status = (err as { status?: number })?.status;
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    if (status === 401 || status === 403 || status === 404) return true;
+    return status === 400 && /invalid model or alias|api key not valid|model.+does not exist|model_not_found/i.test(msg);
+  };
 
   const existingCheckpoints = new Map<string, ReviewFinding[]>();
   if (resumeCheckpoint) {
@@ -523,7 +530,7 @@ export async function scanMainBranch(
           if (signal?.aborted) throw new DOMException('Main scan aborted', 'AbortError');
           for (const persona of personas) {
             if (persona === '2B_integrity_contracts') {
-              onProgress?.(60 + Math.round(((i + 1) / total) * 16), `[Stage 3/7] Integrity & Contract Persona auditing ${slice.name}...`);
+              onProgress?.(46 + Math.round(((i + 1) / total) * 14), `[Stage 3/7] Integrity & Contract Persona auditing ${slice.name}...`);
             }
             sliceBatchesAttempted++;
             const cpKey = `${slice.domain}:${persona}:b${batch.batchIndex}:${batch.files.map((x) => x.chunkKey || x.file).join(',')}`;
@@ -533,6 +540,7 @@ export async function scanMainBranch(
               for (const fEntry of batch.files) auditedAiFiles.add(fEntry.file);
               chunksProcessed += batch.files.length;
               sliceBatchesSucceeded++;
+              consecutiveFatalAiErrors = 0;
               pushTrace({
                 timestamp: new Date().toISOString(),
                 stage: persona === '2B_integrity_contracts' ? 3 : 2,
@@ -564,6 +572,7 @@ export async function scanMainBranch(
               for (const fPath of pRes.auditedFiles) auditedAiFiles.add(fPath);
               chunksProcessed += batch.files.length;
               sliceBatchesSucceeded++;
+              consecutiveFatalAiErrors = 0;
 
               db.upsertScanCheckpoint({
                 repoId,
@@ -603,7 +612,27 @@ export async function scanMainBranch(
                 message: `Slice ${slice.name} (${persona}) batch ${batch.batchIndex} error: ${lastAiError.slice(0, 160)}`,
                 detail: { slice: slice.name, persona, batch: batch.batchIndex }
               });
-              onProgress?.(76, `Slice ${slice.name} (${persona}) warning: ${(err as Error).message}`);
+              onProgress?.(58, `Slice ${slice.name} (${persona}) warning: ${(err as Error).message}`);
+              if (isFatalAiConfigError(err)) {
+                consecutiveFatalAiErrors++;
+                const status = (err as { status?: number })?.status;
+                const abortThreshold = status === 401 || status === 403 ? 1 : 2;
+                if (consecutiveFatalAiErrors >= abortThreshold) {
+                  budgetStoppedEarly = true;
+                  sliceBudgetStopped = true;
+                  budgetWarning = `Stopped AI discovery early after non-retryable ${status ?? 'config'} error: ${lastAiError.slice(0, 180)}`;
+                  getFlightRecorder().record({
+                    level: 'error',
+                    source: 'scan',
+                    event: 'scan.ai_fatal_abort',
+                    message: budgetWarning
+                  });
+                  onProgress?.(60, budgetWarning);
+                  break;
+                }
+              } else {
+                consecutiveFatalAiErrors = 0;
+              }
             }
           }
           if (budgetStoppedEarly) break;

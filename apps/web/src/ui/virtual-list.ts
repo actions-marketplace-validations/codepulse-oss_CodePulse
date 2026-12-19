@@ -49,11 +49,13 @@ export function renderLiveJobStepperBanner(
   const stageIdx =
     /gate|receipt|score|final/i.test(stepText) || pct >= 90 ? 6
       : /variant|hunt|budget/i.test(stepText) || pct >= 78 ? 5
-        : /skeptic|verif|debate|cross/i.test(stepText) || pct >= 62 ? 4
-          : /ai|chunk|batched|model|audit/i.test(stepText) || pct >= 40 ? 3
-            : /sast|scanner|osv|secret|seo|slop|radar/i.test(stepText) || pct >= 22 ? 2
-              : /ast|tree|graph|parse/i.test(stepText) || pct >= 10 ? 1
-                : 0;
+        : /skeptic|verif|debate|cross/i.test(stepText) ? 4
+          : /slice\s+\w+|2a_2b|persona/i.test(stepText) ? 3
+            : pct >= 62 ? 4
+              : /ai|chunk|batched|model|audit/i.test(stepText) || pct >= 40 ? 3
+                : /sast|scanner|osv|secret|seo|slop|radar/i.test(stepText) || pct >= 22 ? 2
+                  : /ast|tree|graph|parse/i.test(stepText) || pct >= 10 ? 1
+                    : 0;
   const stages = ['Clone/Diff', 'AST Graph', 'SAST & Scanners', 'AI Audit', 'Cross-Check', 'Variant Hunt', 'Gate'];
   const startRef = job.startedAt || job.createdAt || new Date().toISOString();
   const ms = Math.max(0, Date.now() - new Date(startRef).getTime());

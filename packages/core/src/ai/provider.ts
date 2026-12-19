@@ -319,7 +319,7 @@ export const OPENAI_COMPATIBLE_BASE_URLS: Partial<Record<AiProviderKind, string>
 };
 
 export const CURATED_AI_MODELS: Record<AiProviderKind, string[]> = {
-  'pollinations-free': ['openai-fast', 'openai', 'gpt-oss'],
+  'pollinations-free': ['openai-fast', 'openai'],
   gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
   openai: ['gpt-4.1', 'gpt-4.1-mini', 'o4-mini'],
   anthropic: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022'],
@@ -356,6 +356,28 @@ export const MODEL_PRICING_USD_PER_1M: Record<string, { input: number; output: n
 
 export function isKeylessProvider(provider: AiProviderKind): boolean {
   return provider === 'pollinations-free' || provider === 'ollama' || provider === 'lmstudio';
+}
+
+const BROKEN_POLLINATIONS_ANON_ALIASES = new Set([
+  '',
+  'gpt-oss',
+  'gpt-oss-20b',
+  'ovh-reasoning'
+]);
+
+/**
+ * Pollinations' anonymous `text.pollinations.ai/openai` endpoint caches stale HTTP 400
+ * responses for certain retired/legacy aliases (notably `gpt-oss` returning
+ * `Invalid model or alias: "openai/gpt-6-luna:classic"`). Normalize those cleanly to
+ * the live anonymous model `openai-fast` so existing saved configs work immediately.
+ */
+export function normalizePollinationsModel(model: string, hasApiKey = false): string {
+  const clean = String(model ?? '').trim();
+  if (hasApiKey) return clean || 'openai-fast';
+  if (BROKEN_POLLINATIONS_ANON_ALIASES.has(clean.toLowerCase())) {
+    return 'openai-fast';
+  }
+  return clean;
 }
 
 export function isLocalOrLanHost(rawUrl: string): boolean {
@@ -691,10 +713,12 @@ export function resolveAiConfigFromEnv(overrides: Partial<AiProviderConfig> = {}
     };
   }
 
+  const rawModel = overrides.model ?? process.env.CODEPULSE_AI_MODEL ?? DEFAULT_MODELS_BY_PROVIDER[envProvider] ?? 'gemini-2.5-pro';
+  const hasRealKeyForNorm = Boolean(apiKey && apiKey.trim() && apiKey.trim() !== 'local');
   return {
     provider: envProvider,
     apiKey,
-    model: overrides.model ?? process.env.CODEPULSE_AI_MODEL ?? DEFAULT_MODELS_BY_PROVIDER[envProvider] ?? 'gemini-2.5-pro',
+    model: envProvider === 'pollinations-free' ? normalizePollinationsModel(rawModel, hasRealKeyForNorm) : rawModel,
     fastModel: overrides.fastModel ?? (process.env.CODEPULSE_AI_FAST_MODEL || undefined),
     baseUrl: overrides.baseUrl ?? (process.env.CODEPULSE_AI_BASE_URL || undefined),
     temperature: overrides.temperature ?? 0.15,
@@ -1147,9 +1171,16 @@ export class ByokAiClient {
   }
 
   private resolveChatCompletionsEndpoint(cfg: AiProviderConfig): string {
+    const cleanKey = (cfg.apiKey ?? '').trim();
+    const hasRealKey = cleanKey.length > 0 && cleanKey !== 'local';
+    if (cfg.provider === 'pollinations-free' && !cfg.baseUrl) {
+      return hasRealKey
+        ? 'https://gen.pollinations.ai/v1/chat/completions'
+        : 'https://text.pollinations.ai/openai';
+    }
     const rawBase = (cfg.baseUrl || OPENAI_COMPATIBLE_BASE_URLS[cfg.provider] || 'https://api.openai.com/v1').replace(/\/$/, '');
     if (cfg.provider === 'pollinations-free') {
-      return rawBase.endsWith('/openai') ? rawBase : `${rawBase}/openai`;
+      return rawBase.endsWith('/openai') || rawBase.endsWith('/chat/completions') ? rawBase : `${rawBase}/openai`;
     }
     if (rawBase.endsWith('/chat/completions')) return rawBase;
     return `${rawBase}/chat/completions`;
@@ -1440,16 +1471,24 @@ export class ByokAiClient {
     this.assertAirGapPermitted(cfg, endpoint);
     const timeoutMs = Math.max(5000, Math.min(300_000, cfg.timeoutMs ?? 90_000));
 
+    const cleanKey = (cfg.apiKey ?? '').trim();
+    const hasRealKey = cleanKey.length > 0 && cleanKey !== 'local';
+    const isAnonPollinations = cfg.provider === 'pollinations-free' && !hasRealKey;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      ...(isAnonPollinations ? { 'Cache-Control': 'no-cache' } : {}),
       ...(cfg.customHeaders ?? {})
     };
-    if (cfg.apiKey && cfg.apiKey.trim()) {
-      headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+    if (hasRealKey) {
+      headers.Authorization = `Bearer ${cleanKey}`;
     }
 
-    const isOpenAiReasoning = /^(?:openai\/)?o[134](?:[-_]|$)/i.test(model);
-    const isReasonerNoJsonMode = /deepseek-reasoner|deepseek-r1/i.test(model);
+    const effectiveModel =
+      cfg.provider === 'pollinations-free'
+        ? normalizePollinationsModel(model, hasRealKey)
+        : model;
+    const isOpenAiReasoning = /^(?:openai\/)?o[134](?:[-_]|$)/i.test(effectiveModel);
+    const isReasonerNoJsonMode = /deepseek-reasoner|deepseek-r1/i.test(effectiveModel);
     const supportsJsonObject =
       req.jsonMode &&
       !isReasonerNoJsonMode &&
@@ -1457,25 +1496,41 @@ export class ByokAiClient {
       cfg.provider !== 'lmstudio' &&
       cfg.provider !== 'pollinations-free';
 
-    const res = await this.fetchImpl(endpoint, {
-      method: 'POST',
-      headers,
-      signal: combineAbortSignals(req.signal, timeoutMs),
-      body: JSON.stringify({
-        model,
+    const buildBody = (m: string, cacheBustSeed?: number) =>
+      JSON.stringify({
+        model: m,
         ...(isOpenAiReasoning
           ? { max_completion_tokens: req.maxOutputTokens ?? 8192 }
           : {
               temperature: req.temperature ?? 0.15,
               max_tokens: req.maxOutputTokens ?? 8192
             }),
+        ...(cacheBustSeed !== undefined ? { seed: cacheBustSeed } : {}),
         ...(supportsJsonObject ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           { role: 'system', content: req.systemPrompt },
           { role: 'user', content: req.userPrompt }
         ]
-      })
+      });
+
+    let res = await this.fetchImpl(endpoint, {
+      method: 'POST',
+      headers,
+      signal: combineAbortSignals(req.signal, timeoutMs),
+      body: buildBody(effectiveModel, isAnonPollinations ? Math.floor(Math.random() * 1_000_000_000) : undefined)
     });
+    if (!res.ok && isAnonPollinations && res.status === 400) {
+      const clonedText = await res.clone().text().catch(() => '');
+      if (/invalid model or alias/i.test(clonedText)) {
+        // Immediate cache-busted retry on canonical anonymous model `openai-fast`
+        res = await this.fetchImpl(endpoint, {
+          method: 'POST',
+          headers,
+          signal: combineAbortSignals(req.signal, timeoutMs),
+          body: buildBody('openai-fast', Math.floor(Math.random() * 1_000_000_000) + 1)
+        });
+      }
+    }
     if (!res.ok) await this.handleErrorResponse(res, cfg.provider);
 
     const json = (await res.json()) as {

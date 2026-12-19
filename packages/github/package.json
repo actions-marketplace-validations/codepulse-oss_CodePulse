@@ -1,6 +1,6 @@
 {
   "name": "@codepulse-oss/github",
-  "version": "3.4.4",
+  "version": "3.4.5",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -29,7 +29,7 @@
     "test": "node --test dist/__tests__/*.test.js"
   },
   "dependencies": {
-    "@codepulse-oss/core": "^3.4.4",
+    "@codepulse-oss/core": "^3.4.5",
     "@octokit/app": "^15.1.3",
     "@octokit/rest": "^21.1.1",
     "@octokit/webhooks": "^13.7.4"
